@@ -5,7 +5,7 @@ Global Antigravity plugin and interactive MCP App for chatting with **NVIDIA Nem
 ## Installation
 
 ```bash
-git clone https://github.com/<your-username>/nemotron-chat.git \
+git clone https://github.com/tedoGG99/nemotron-chat.git \
   ~/.gemini/config/plugins/nemotron-chat
 pip install -r ~/.gemini/config/plugins/nemotron-chat/requirements.txt
 hf auth login
