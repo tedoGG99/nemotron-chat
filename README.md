@@ -20,7 +20,16 @@ Antigravity automatically discovers any plugin under `~/.gemini/config/plugins/`
   - **HF GPU Job (`hf jobs run`)**: Launches and attaches to a `llama.cpp` server (`https://<job_id>--8080.hf.jobs/v1`) mounting your configured Hugging Face model repo (`nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB` by default) and your Hugging Face bucket (`username/bucket-name` set in **Settings**).
 - **Cost & security controls:**
   - Defaults to private `--expose 8080` (authenticated by your Hugging Face token) instead of `--expose-public`.
-  - Shows GPU flavor rates (`t4-small` $0.40/h, `l4x1` $0.80/h, `a10g-small` $1.00/h, `l40sx1` $1.80/h, `a100-large` $2.50/h, `h200` $5.00/h), live elapsed runtime, estimated session cost, and a **Stop Job** button (`cancel_job`) plus `--timeout` guard.
+  - **HF Router billing & spend:** Shows your live Hugging Face credits balance (`HfApi.get_credits()`), per-reply estimated USD cost (from `router.huggingface.co/v1/models` input/output rates), chat/total tracked Router spend, and a **Billing** shortcut (`https://huggingface.co/settings/billing`).
+  - **HF Job cost:** Shows GPU flavor rates (`t4-small` $0.40/h, `l4x1` $0.80/h, `a10g-small` $1.00/h, `l40sx1` $1.80/h, `a100-large` $2.50/h, `h200` $5.00/h), live elapsed runtime, estimated session cost, and a **Stop Job** button (`cancel_job`) plus `--timeout` guard.
+- **Responsive Chat UI:**
+  - Shows your message immediately with a live thinking indicator (`pendingTurn`) while waiting for Nemotron's reply, surviving background job status polling.
+- **Workspace Directory Access & Tools:**
+  - **Automatic Antigravity workspace detection:** A plugin lifecycle hook (`hooks.json` + `hooks/sync_workspace.py`) plus MCP `roots/list` automatically detects your currently opened Antigravity folder and syncs it into the **Workspace** bar (use **Sync** in the bar or toggle auto-sync in **Settings**).
+  - You can also configure extra **Allowed Workspace Directories** in **Settings** (`+ Dir`), or seed directories on startup via `--allow-dir /path:ro` / `--allow-dir /path:rw` or `NEMOTRON_ALLOWED_DIRS` (comma-separated).
+  - Manually added directories start **read-only (`RO`)** by default with strict path containment and symlink checks; auto-detected open folders default to `RW` (configurable in **Settings**) with write approval enabled.
+  - **Read tools** (`list_dir`, `read_file`, `grep_search`) and **Write tools** (`edit_file`, `write_file` on `RW` directories) run in a bounded agentic loop, with an inline **Approve & Continue / Reject** diff gate before any write hits disk (enabled by default).
+  - **Attach files** directly from allowed directories via the composer's **Attach** picker.
 - **Agent integration:**
   - Exposes `open_nemotron_chat`, `ask_nemotron`, `start_nemotron_job`, `nemotron_job_status`, and `stop_nemotron_job` to the main Antigravity conversation, plus **Send to Antigravity** directly from the chat panel when opened in a conversation side pane.
 

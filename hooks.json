@@ -1,0 +1,18 @@
+{
+  "nemotron-workspace-sync": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/sync_workspace.py",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/sync_workspace.py",
+        "timeout": 5
+      }
+    ]
+  }
+}
