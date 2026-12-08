@@ -40,6 +40,12 @@
         <input id="router-model-custom" type="text" class="input flex-1" placeholder="nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16 or repo:fastest" />
         <button id="btn-apply-custom-model" type="button" class="btn btn-sm">Use</button>
       </div>
+      <div class="backend-row wrap">
+        <span id="router-credits-pill" class="pill pill-off">Credits: —</span>
+        <span id="router-cost-text" class="meta-text flex-1"></span>
+        <button id="btn-refresh-billing" type="button" class="btn btn-sm" title="Refresh HF credits and model pricing">Check</button>
+        <button id="btn-open-billing" type="button" class="btn btn-sm" title="Open Hugging Face Billing dashboard">Billing</button>
+      </div>
     </section>
 
     <section id="backend-job-bar" class="backend-bar hidden">
@@ -56,6 +62,19 @@
         <label for="attach-running-select" class="lbl">Attach</label>
         <select id="attach-running-select" class="select flex-1"></select>
         <button id="btn-attach-selected" type="button" class="btn btn-sm">Connect</button>
+      </div>
+    </section>
+
+    <section id="workspace-bar" class="workspace-bar">
+      <div class="backend-row">
+        <label for="workspace-dir-select" class="lbl">Workspace</label>
+        <select id="workspace-dir-select" class="select flex-1" aria-label="Active working directory"></select>
+        <button id="btn-sync-workspace" type="button" class="btn btn-sm" title="Sync currently opened Antigravity folder">Sync</button>
+        <button id="btn-open-ws-settings" type="button" class="btn btn-sm" title="Manage allowed directories">+ Dir</button>
+        <label class="toggle-inline" title="Enable workspace file tools for Nemotron">
+          <input id="workspace-tools-toggle" type="checkbox" />
+          <span>Tools</span>
+        </label>
       </div>
     </section>
 
@@ -118,6 +137,30 @@
             <button id="btn-attach-job-id" type="button" class="btn btn-sm">Attach</button>
           </div>
         </div>
+        <div id="workspace-settings-section" class="field col-span-2 ws-settings-block">
+          <span>Allowed Workspace Directories (read-only by default; toggle RW to permit edits)</span>
+          <div id="allowed-dirs-list" class="allowed-dirs-list"></div>
+          <div class="inline-row">
+            <input id="set-add-dir-path" type="text" class="input flex-1" placeholder="/home/tedi/projects/my-repo" />
+            <label class="toggle-inline" title="Allow write/edit tools in this directory">
+              <input id="set-add-dir-rw" type="checkbox" />
+              <span>RW</span>
+            </label>
+            <button id="btn-add-dir" type="button" class="btn btn-sm">Add</button>
+          </div>
+        </div>
+        <label class="field checkbox-field col-span-2">
+          <input id="set-auto-sync-workspace" type="checkbox" />
+          <span>Auto-detect &amp; access opened Antigravity folder</span>
+        </label>
+        <label class="field checkbox-field col-span-2">
+          <input id="set-auto-workspace-writable" type="checkbox" />
+          <span>Allow edit/write tools in auto-detected folders (asks approval)</span>
+        </label>
+        <label class="field checkbox-field col-span-2">
+          <input id="set-require-write-approval" type="checkbox" />
+          <span>Require approval before writing or editing files</span>
+        </label>
       </div>
       <div class="settings-actions">
         <button id="btn-save-settings" type="button" class="btn btn-primary btn-sm">Save Settings</button>
@@ -127,7 +170,17 @@
     <main id="chat-messages" class="chat-messages" aria-live="polite"></main>
 
     <footer class="composer">
+      <div id="attached-files-row" class="attached-files-row hidden"></div>
+      <div id="file-picker-drawer" class="file-picker-drawer hidden">
+        <div class="picker-head">
+          <button id="btn-picker-up" type="button" class="btn btn-sm">Up</button>
+          <span id="picker-path-label" class="picker-path">Allowed directories</span>
+          <button id="btn-picker-close" type="button" class="btn btn-sm">Close</button>
+        </div>
+        <div id="picker-entries" class="picker-list"></div>
+      </div>
       <div class="composer-box">
+        <button id="btn-attach-file" type="button" class="btn btn-sm attach-btn" title="Attach files from allowed directories">Attach</button>
         <textarea id="prompt-input" class="prompt-input" rows="2" placeholder="Ask NVIDIA Nemotron... (Enter to send, Shift+Enter for newline)"></textarea>
         <button id="btn-send" type="button" class="btn btn-primary send-btn">Send</button>
       </div>
