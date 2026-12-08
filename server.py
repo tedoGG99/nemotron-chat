@@ -61,7 +61,7 @@ DEFAULT_JOB_CONFIG: dict[str, Any] = {
     "exposePublic": False,
     "image": "ghcr.io/ggml-org/llama.cpp:full-cuda13-b11459",
     "modelRepo": "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB",
-    "bucket": "tedi-gg/nemotron-batch-inference",
+    "bucket": "",
     "command": ["/bin/sh", "/bucket/code/serve.sh"],
 }
 
@@ -638,17 +638,27 @@ async def start_nemotron_job(
 
     state["jobConfig"] = cfg
     use_public = bool(cfg.get("exposePublic", False))
+    command_list = list(cfg.get("command") or DEFAULT_JOB_CONFIG["command"])
+    bucket_name = (cfg.get("bucket") or "").strip()
+    if not bucket_name and any("/bucket" in part for part in command_list):
+        return _result(
+            "No Hugging Face bucket is configured. Open Settings and set Job Bucket (`username/bucket-name`) before starting an HF Job.",
+            _state_payload(state),
+            is_error=True,
+        )
+
     api = HfApi(token=token)
     volumes = [
         Volume(type="model", source=cfg["modelRepo"], mount_path="/models", read_only=True),
-        Volume(type="bucket", source=cfg["bucket"], mount_path="/bucket", read_only=False),
     ]
+    if bucket_name:
+        volumes.append(Volume(type="bucket", source=bucket_name, mount_path="/bucket", read_only=False))
 
     try:
         info = await asyncio.to_thread(
             api.run_job,
             image=cfg["image"],
-            command=list(cfg.get("command") or DEFAULT_JOB_CONFIG["command"]),
+            command=command_list,
             flavor=cfg["flavor"],
             timeout=cfg["timeout"],
             labels={"app": "nemotron-chat"},
