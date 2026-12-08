@@ -1,0 +1,12 @@
+{
+  "name": "nemotron-chat",
+  "displayName": "Nemotron Chat",
+  "description": "Chat with NVIDIA Nemotron inside Antigravity across all workspaces, switching between Hugging Face Inference Providers and your private HF GPU Job.",
+  "version": "1.0.0",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open Nemotron Chat",
+    "Ask Nemotron to review the architecture and edge cases of my current file",
+    "Start my Nemotron HF Job on l4x1 and check its readiness"
+  ]
+}

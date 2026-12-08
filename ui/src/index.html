@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nemotron Chat</title>
+  <style>/*INLINE_CSS*/</style>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="top-bar">
+      <div class="brand-row">
+        <div class="brand-title">
+          <span class="brand-badge" aria-hidden="true">N</span>
+          <span>Nemotron Chat</span>
+        </div>
+        <div class="mode-switch" role="tablist" aria-label="Backend mode">
+          <button id="mode-router" type="button" class="mode-btn" role="tab">HF Router</button>
+          <button id="mode-job" type="button" class="mode-btn" role="tab">HF Job</button>
+        </div>
+      </div>
+
+      <div class="conv-row">
+        <select id="conv-select" class="select conv-select" aria-label="Conversation"></select>
+        <button id="btn-new-conv" type="button" class="btn btn-sm" title="New conversation">+ New</button>
+        <button id="btn-clear-conv" type="button" class="btn btn-sm" title="Clear current conversation">Clear</button>
+        <button id="btn-delete-conv" type="button" class="btn btn-sm" title="Delete current conversation">Del</button>
+        <button id="btn-settings" type="button" class="btn btn-sm" title="Settings">Settings</button>
+      </div>
+    </header>
+
+    <section id="backend-router-bar" class="backend-bar">
+      <div class="backend-row">
+        <label for="router-model-select" class="lbl">Model</label>
+        <select id="router-model-select" class="select flex-1"></select>
+        <button id="btn-refresh-models" type="button" class="btn btn-sm">Refresh</button>
+      </div>
+      <div class="backend-row">
+        <label for="router-model-custom" class="lbl">Custom ID</label>
+        <input id="router-model-custom" type="text" class="input flex-1" placeholder="nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16 or repo:fastest" />
+        <button id="btn-apply-custom-model" type="button" class="btn btn-sm">Use</button>
+      </div>
+    </section>
+
+    <section id="backend-job-bar" class="backend-bar hidden">
+      <div class="backend-row wrap">
+        <select id="job-flavor-select" class="select" aria-label="GPU flavor"></select>
+        <button id="btn-start-job" type="button" class="btn btn-primary btn-sm">Start Job</button>
+        <button id="btn-stop-job" type="button" class="btn btn-danger btn-sm hidden">Stop Job</button>
+        <button id="btn-refresh-job" type="button" class="btn btn-sm" title="Check job status">Check</button>
+        <span id="job-status-pill" class="pill pill-off">OFF</span>
+        <span id="job-cost-text" class="meta-text"></span>
+        <button id="btn-open-job-ui" type="button" class="btn btn-sm hidden">Open UI</button>
+      </div>
+      <div id="running-jobs-row" class="backend-row hidden">
+        <label for="attach-running-select" class="lbl">Attach</label>
+        <select id="attach-running-select" class="select flex-1"></select>
+        <button id="btn-attach-selected" type="button" class="btn btn-sm">Connect</button>
+      </div>
+    </section>
+
+    <div id="token-warning" class="banner banner-warn hidden">
+      No Hugging Face token found. Set <code>HF_TOKEN</code> or run <code>hf auth login</code> on this machine, then refresh.
+    </div>
+
+    <div id="error-banner" class="banner banner-error hidden">
+      <span id="error-text"></span>
+      <button id="btn-dismiss-error" type="button" class="btn-link">Dismiss</button>
+    </div>
+
+    <section id="settings-drawer" class="settings-drawer hidden">
+      <div class="settings-header">
+        <strong>Settings</strong>
+        <button id="btn-close-settings" type="button" class="btn btn-sm">Close</button>
+      </div>
+      <div class="settings-grid">
+        <label class="field col-span-2">
+          <span>System Prompt (this conversation)</span>
+          <textarea id="set-system-prompt" class="textarea" rows="3" placeholder="Optional instructions for Nemotron..."></textarea>
+        </label>
+        <label class="field">
+          <span>Temperature</span>
+          <input id="set-temperature" type="number" step="0.1" min="0" max="2" class="input" />
+        </label>
+        <label class="field">
+          <span>Max Tokens</span>
+          <input id="set-max-tokens" type="number" step="128" min="128" max="65536" class="input" />
+        </label>
+        <label class="field">
+          <span>Job Model Repo</span>
+          <input id="set-job-model-repo" type="text" class="input" />
+        </label>
+        <label class="field">
+          <span>Job Bucket</span>
+          <input id="set-job-bucket" type="text" class="input" />
+        </label>
+        <label class="field">
+          <span>Job Image</span>
+          <input id="set-job-image" type="text" class="input" />
+        </label>
+        <label class="field">
+          <span>Job Timeout</span>
+          <select id="set-job-timeout" class="select">
+            <option value="30m">30m</option>
+            <option value="1h">1h</option>
+            <option value="2h">2h</option>
+            <option value="4h">4h</option>
+          </select>
+        </label>
+        <label class="field checkbox-field col-span-2">
+          <input id="set-expose-public" type="checkbox" />
+          <span>Expose port 8080 publicly (<code>--expose-public</code>; unchecked = private <code>--expose 8080</code> requiring HF token)</span>
+        </label>
+        <div class="field col-span-2">
+          <span>Attach Existing Job ID</span>
+          <div class="inline-row">
+            <input id="set-attach-job-id" type="text" class="input flex-1" placeholder="e.g. 680abc123def..." />
+            <button id="btn-attach-job-id" type="button" class="btn btn-sm">Attach</button>
+          </div>
+        </div>
+      </div>
+      <div class="settings-actions">
+        <button id="btn-save-settings" type="button" class="btn btn-primary btn-sm">Save Settings</button>
+      </div>
+    </section>
+
+    <main id="chat-messages" class="chat-messages" aria-live="polite"></main>
+
+    <footer class="composer">
+      <div class="composer-box">
+        <textarea id="prompt-input" class="prompt-input" rows="2" placeholder="Ask NVIDIA Nemotron... (Enter to send, Shift+Enter for newline)"></textarea>
+        <button id="btn-send" type="button" class="btn btn-primary send-btn">Send</button>
+      </div>
+      <div id="composer-hint" class="composer-hint"></div>
+    </footer>
+  </div>
+
+  <script>/*INLINE_JS*/</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+ui/node_modules/
+data/
+state.json
+.env
