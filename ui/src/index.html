@@ -11,72 +11,85 @@
     <header class="top-bar">
       <div class="brand-row">
         <div class="brand-title">
-          <span class="brand-badge" aria-hidden="true">N</span>
+          <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="22" height="22" aria-hidden="true">
+            <rect x="14" y="18" width="100" height="78" rx="18" fill="#101820" stroke="#76B900" stroke-width="7"/>
+            <path d="M44 96 L32 114 L60 96 Z" fill="#101820" stroke="#76B900" stroke-width="7" stroke-linejoin="round"/>
+            <rect x="41" y="92" width="22" height="8" fill="#101820"/>
+            <path d="M70 30 L47 60 H64 L57 84 L82 52 H65 Z" fill="#76B900"/>
+          </svg>
           <span>Nemotron Chat</span>
         </div>
-        <div class="mode-switch" role="tablist" aria-label="Backend mode">
-          <button id="mode-router" type="button" class="mode-btn" role="tab">HF Router</button>
-          <button id="mode-job" type="button" class="mode-btn" role="tab">HF Job</button>
+        <div class="header-right">
+          <div class="mode-switch" role="tablist" aria-label="Backend mode">
+            <button id="mode-router" type="button" class="mode-btn" role="tab">HF Router</button>
+            <button id="mode-job" type="button" class="mode-btn" role="tab">HF Job</button>
+          </div>
+          <button id="btn-settings" type="button" class="icon-btn" title="Settings" aria-label="Settings">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </button>
         </div>
       </div>
 
-      <div class="conv-row">
-        <select id="conv-select" class="select conv-select" aria-label="Conversation"></select>
-        <button id="btn-new-conv" type="button" class="btn btn-sm" title="New conversation">+ New</button>
-        <button id="btn-clear-conv" type="button" class="btn btn-sm" title="Clear current conversation">Clear</button>
-        <button id="btn-delete-conv" type="button" class="btn btn-sm" title="Delete current conversation">Del</button>
-        <button id="btn-settings" type="button" class="btn btn-sm" title="Settings">Settings</button>
+      <div class="status-row">
+        <div id="router-cost-strip" class="cost-strip">
+          <span id="router-credits-pill" class="pill pill-off">Credits: —</span>
+          <span id="router-cost-text" class="meta-text cost-summary"></span>
+          <button id="btn-refresh-billing" type="button" class="icon-btn icon-btn-sm" title="Refresh HF credits and rates" aria-label="Refresh billing">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+            </svg>
+          </button>
+          <button id="btn-open-billing" type="button" class="btn btn-xs" title="Open Hugging Face Billing dashboard">Billing ↗</button>
+        </div>
+
+        <div id="job-cost-strip" class="cost-strip hidden">
+          <select id="job-flavor-select" class="select select-compact" aria-label="GPU flavor"></select>
+          <button id="btn-start-job" type="button" class="btn btn-primary btn-xs">Start</button>
+          <button id="btn-stop-job" type="button" class="btn btn-danger btn-xs hidden">Stop</button>
+          <span id="job-status-pill" class="pill pill-off">OFF</span>
+          <span id="job-cost-text" class="meta-text cost-summary"></span>
+          <button id="btn-refresh-job" type="button" class="icon-btn icon-btn-sm" title="Check job status" aria-label="Check job status">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+            </svg>
+          </button>
+          <button id="btn-open-job-ui" type="button" class="btn btn-xs hidden" title="Open HF Job server URL">UI ↗</button>
+        </div>
+
+        <div class="history-controls">
+          <button id="btn-history-popover" type="button" class="icon-btn icon-btn-sm" title="Chat history" aria-label="Chat history" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>
+            </svg>
+          </button>
+          <button id="btn-new-conv" type="button" class="icon-btn icon-btn-sm" title="New chat" aria-label="New chat">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="running-jobs-row" class="running-jobs-row hidden">
+        <span class="meta-text">Attach running job:</span>
+        <select id="attach-running-select" class="select select-compact flex-1"></select>
+        <button id="btn-attach-selected" type="button" class="btn btn-xs">Connect</button>
+      </div>
+
+      <div id="history-popover" class="popover history-popover hidden" role="dialog" aria-label="Chat history">
+        <div class="popover-head">
+          <strong>Chat History</strong>
+          <div class="inline-row">
+            <button id="btn-clear-conv" type="button" class="btn btn-xs" title="Clear messages in active chat">Clear</button>
+            <button id="btn-history-new" type="button" class="btn btn-primary btn-xs">+ New</button>
+          </div>
+        </div>
+        <div id="history-list" class="popover-list"></div>
       </div>
     </header>
-
-    <section id="backend-router-bar" class="backend-bar">
-      <div class="backend-row">
-        <label for="router-model-select" class="lbl">Model</label>
-        <select id="router-model-select" class="select flex-1"></select>
-        <button id="btn-refresh-models" type="button" class="btn btn-sm">Refresh</button>
-      </div>
-      <div class="backend-row">
-        <label for="router-model-custom" class="lbl">Custom ID</label>
-        <input id="router-model-custom" type="text" class="input flex-1" placeholder="nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16 or repo:fastest" />
-        <button id="btn-apply-custom-model" type="button" class="btn btn-sm">Use</button>
-      </div>
-      <div class="backend-row wrap">
-        <span id="router-credits-pill" class="pill pill-off">Credits: —</span>
-        <span id="router-cost-text" class="meta-text flex-1"></span>
-        <button id="btn-refresh-billing" type="button" class="btn btn-sm" title="Refresh HF credits and model pricing">Check</button>
-        <button id="btn-open-billing" type="button" class="btn btn-sm" title="Open Hugging Face Billing dashboard">Billing</button>
-      </div>
-    </section>
-
-    <section id="backend-job-bar" class="backend-bar hidden">
-      <div class="backend-row wrap">
-        <select id="job-flavor-select" class="select" aria-label="GPU flavor"></select>
-        <button id="btn-start-job" type="button" class="btn btn-primary btn-sm">Start Job</button>
-        <button id="btn-stop-job" type="button" class="btn btn-danger btn-sm hidden">Stop Job</button>
-        <button id="btn-refresh-job" type="button" class="btn btn-sm" title="Check job status">Check</button>
-        <span id="job-status-pill" class="pill pill-off">OFF</span>
-        <span id="job-cost-text" class="meta-text"></span>
-        <button id="btn-open-job-ui" type="button" class="btn btn-sm hidden">Open UI</button>
-      </div>
-      <div id="running-jobs-row" class="backend-row hidden">
-        <label for="attach-running-select" class="lbl">Attach</label>
-        <select id="attach-running-select" class="select flex-1"></select>
-        <button id="btn-attach-selected" type="button" class="btn btn-sm">Connect</button>
-      </div>
-    </section>
-
-    <section id="workspace-bar" class="workspace-bar">
-      <div class="backend-row">
-        <label for="workspace-dir-select" class="lbl">Workspace</label>
-        <select id="workspace-dir-select" class="select flex-1" aria-label="Active working directory"></select>
-        <button id="btn-sync-workspace" type="button" class="btn btn-sm" title="Sync currently opened Antigravity folder">Sync</button>
-        <button id="btn-open-ws-settings" type="button" class="btn btn-sm" title="Manage allowed directories">+ Dir</button>
-        <label class="toggle-inline" title="Enable workspace file tools for Nemotron">
-          <input id="workspace-tools-toggle" type="checkbox" />
-          <span>Tools</span>
-        </label>
-      </div>
-    </section>
 
     <div id="token-warning" class="banner banner-warn hidden">
       No Hugging Face token found. Set <code>HF_TOKEN</code> or run <code>hf auth login</code> on this machine, then refresh.
@@ -110,8 +123,8 @@
           <input id="set-job-model-repo" type="text" class="input" />
         </label>
         <label class="field">
-          <span>Job Bucket</span>
-          <input id="set-job-bucket" type="text" class="input" />
+          <span>Job Bucket (optional)</span>
+          <input id="set-job-bucket" type="text" class="input" placeholder="Optional (username/bucket-name for custom serve.sh)" />
         </label>
         <label class="field">
           <span>Job Image</span>
@@ -161,6 +174,10 @@
           <input id="set-require-write-approval" type="checkbox" />
           <span>Require approval before writing or editing files</span>
         </label>
+        <label class="field checkbox-field col-span-2">
+          <input id="set-block-sensitive-files" type="checkbox" />
+          <span>Block reading/attaching sensitive files (<code>.env</code>, private keys, credentials)</span>
+        </label>
       </div>
       <div class="settings-actions">
         <button id="btn-save-settings" type="button" class="btn btn-primary btn-sm">Save Settings</button>
@@ -170,21 +187,90 @@
     <main id="chat-messages" class="chat-messages" aria-live="polite"></main>
 
     <footer class="composer">
-      <div id="attached-files-row" class="attached-files-row hidden"></div>
-      <div id="file-picker-drawer" class="file-picker-drawer hidden">
-        <div class="picker-head">
-          <button id="btn-picker-up" type="button" class="btn btn-sm">Up</button>
+      <div id="file-picker-drawer" class="composer-popover hidden" role="dialog" aria-label="Attach files">
+        <div class="popover-head">
+          <button id="btn-picker-up" type="button" class="btn btn-xs">↑ Up</button>
           <span id="picker-path-label" class="picker-path">Allowed directories</span>
-          <button id="btn-picker-close" type="button" class="btn btn-sm">Close</button>
+          <button id="btn-picker-close" type="button" class="btn btn-xs">Close</button>
         </div>
-        <div id="picker-entries" class="picker-list"></div>
+        <div id="picker-entries" class="popover-list"></div>
       </div>
-      <div class="composer-box">
-        <button id="btn-attach-file" type="button" class="btn btn-sm attach-btn" title="Attach files from allowed directories">Attach</button>
+
+      <div id="model-popover" class="composer-popover hidden" role="dialog" aria-label="Select model">
+        <div class="popover-head">
+          <strong id="model-popover-title">Select Model</strong>
+          <div class="inline-row">
+            <button id="btn-refresh-models" type="button" class="btn btn-xs">Refresh</button>
+            <button id="btn-close-model-popover" type="button" class="btn btn-xs">Close</button>
+          </div>
+        </div>
+        <div id="model-popover-list" class="popover-list"></div>
+        <div id="router-custom-row" class="popover-foot">
+          <input id="router-model-custom" type="text" class="input flex-1" placeholder="Custom ID (repo or repo:fastest)" />
+          <button id="btn-apply-custom-model" type="button" class="btn btn-primary btn-xs">Use</button>
+        </div>
+        <div id="job-model-row" class="popover-foot hidden">
+          <span class="meta-text flex-1">HF Job model repo is configured in Settings.</span>
+          <button id="btn-edit-job-model" type="button" class="btn btn-xs">Edit in Settings</button>
+        </div>
+      </div>
+
+      <div id="workspace-popover" class="composer-popover hidden" role="dialog" aria-label="Select workspace">
+        <div class="popover-head">
+          <strong>Workspace</strong>
+          <div class="inline-row">
+            <button id="btn-sync-workspace" type="button" class="btn btn-xs" title="Sync opened Antigravity folder">Sync</button>
+            <button id="btn-open-ws-settings" type="button" class="btn btn-xs" title="Add or manage allowed directories">+ Dir</button>
+            <button id="btn-close-workspace-popover" type="button" class="btn btn-xs">Close</button>
+          </div>
+        </div>
+        <div id="workspace-popover-list" class="popover-list"></div>
+      </div>
+
+      <div class="composer-card">
+        <div id="attached-files-row" class="attached-files-row hidden"></div>
         <textarea id="prompt-input" class="prompt-input" rows="2" placeholder="Ask NVIDIA Nemotron... (Enter to send, Shift+Enter for newline)"></textarea>
-        <button id="btn-send" type="button" class="btn btn-primary send-btn">Send</button>
+        <div class="composer-toolbar">
+          <div class="toolbar-left">
+            <button id="btn-attach-file" type="button" class="toolbar-icon-btn" title="Attach files from allowed directories" aria-label="Attach files">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14"/>
+              </svg>
+            </button>
+            <button id="btn-model-popover" type="button" class="toolbar-pill" title="Select Nemotron model or Custom ID" aria-expanded="false">
+              <span id="model-pill-label" class="pill-label">Nemotron 3 Ultra</span>
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+            <button id="btn-workspace-popover" type="button" class="toolbar-pill" title="Select active workspace directory" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              </svg>
+              <span id="workspace-pill-label" class="pill-label">Workspace</span>
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+            <button id="btn-tools-toggle" type="button" class="toolbar-icon-btn" title="Toggle workspace file tools" aria-label="Toggle workspace tools" aria-pressed="true">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+              </svg>
+            </button>
+          </div>
+          <div class="toolbar-right">
+            <button id="btn-send" type="button" class="send-circle-btn" title="Send message" aria-label="Send message">
+              <svg id="send-icon-arrow" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>
+              </svg>
+              <svg id="send-icon-stop" class="hidden" viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="2"/>
+              </svg>
+            </button>
+          </div>
+        </div>
       </div>
-      <div id="composer-hint" class="composer-hint"></div>
+      <div id="composer-hint" class="composer-hint hidden"></div>
     </footer>
   </div>
 

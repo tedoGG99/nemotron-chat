@@ -1,15 +1,15 @@
 {
   "name": "nemotron-chat-ui",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "build": "node build.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/ext-apps": "latest"
+    "@modelcontextprotocol/ext-apps": "^2.0.4"
   },
   "devDependencies": {
-    "esbuild": "latest"
+    "esbuild": "^0.28.2"
   }
 }

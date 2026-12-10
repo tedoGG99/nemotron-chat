@@ -26,6 +26,7 @@ interface WorkspaceConfig {
   activeWorkingDir: string;
   toolsEnabled: boolean;
   requireWriteApproval: boolean;
+  blockSensitiveFiles?: boolean;
   autoSyncWorkspace?: boolean;
   autoWorkspaceWritable?: boolean;
   detectedWorkspaces?: string[];
@@ -126,6 +127,13 @@ interface RouterSpendState {
   activeModelPricing?: RouterModelPricing | null;
 }
 
+interface RouterModelOption {
+  id: string;
+  label: string;
+  inputPer1M?: number;
+  outputPer1M?: number;
+}
+
 interface ConversationSummary {
   id: string;
   title: string;
@@ -175,7 +183,7 @@ interface AppState {
   routerSpend?: RouterSpendState;
   runningJobs?: JobInfoState[];
   flavorRates: Record<string, number>;
-  routerModels: Array<{ id: string; label: string }>;
+  routerModels: RouterModelOption[];
   conversations: ConversationSummary[];
   activeConversationId: string;
   activeConversation: Conversation;
@@ -190,23 +198,15 @@ const el = <T extends HTMLElement>(id: string): T => {
 
 const modeRouterBtn = el<HTMLButtonElement>('mode-router');
 const modeJobBtn = el<HTMLButtonElement>('mode-job');
-const convSelect = el<HTMLSelectElement>('conv-select');
-const btnNewConv = el<HTMLButtonElement>('btn-new-conv');
-const btnClearConv = el<HTMLButtonElement>('btn-clear-conv');
-const btnDeleteConv = el<HTMLButtonElement>('btn-delete-conv');
 const btnSettings = el<HTMLButtonElement>('btn-settings');
 
-const routerBar = el<HTMLElement>('backend-router-bar');
-const routerModelSelect = el<HTMLSelectElement>('router-model-select');
-const btnRefreshModels = el<HTMLButtonElement>('btn-refresh-models');
-const routerModelCustom = el<HTMLInputElement>('router-model-custom');
-const btnApplyCustomModel = el<HTMLButtonElement>('btn-apply-custom-model');
+const routerCostStrip = el<HTMLElement>('router-cost-strip');
 const routerCreditsPill = el<HTMLElement>('router-credits-pill');
 const routerCostText = el<HTMLElement>('router-cost-text');
 const btnRefreshBilling = el<HTMLButtonElement>('btn-refresh-billing');
 const btnOpenBilling = el<HTMLButtonElement>('btn-open-billing');
 
-const jobBar = el<HTMLElement>('backend-job-bar');
+const jobCostStrip = el<HTMLElement>('job-cost-strip');
 const jobFlavorSelect = el<HTMLSelectElement>('job-flavor-select');
 const btnStartJob = el<HTMLButtonElement>('btn-start-job');
 const btnStopJob = el<HTMLButtonElement>('btn-stop-job');
@@ -217,6 +217,13 @@ const btnOpenJobUi = el<HTMLButtonElement>('btn-open-job-ui');
 const runningJobsRow = el<HTMLElement>('running-jobs-row');
 const attachRunningSelect = el<HTMLSelectElement>('attach-running-select');
 const btnAttachSelected = el<HTMLButtonElement>('btn-attach-selected');
+
+const btnHistoryPopover = el<HTMLButtonElement>('btn-history-popover');
+const btnNewConv = el<HTMLButtonElement>('btn-new-conv');
+const historyPopover = el<HTMLElement>('history-popover');
+const btnClearConv = el<HTMLButtonElement>('btn-clear-conv');
+const btnHistoryNew = el<HTMLButtonElement>('btn-history-new');
+const historyList = el<HTMLElement>('history-list');
 
 const tokenWarning = el<HTMLElement>('token-warning');
 const errorBanner = el<HTMLElement>('error-banner');
@@ -237,10 +244,6 @@ const setAttachJobId = el<HTMLInputElement>('set-attach-job-id');
 const btnAttachJobId = el<HTMLButtonElement>('btn-attach-job-id');
 const btnSaveSettings = el<HTMLButtonElement>('btn-save-settings');
 
-const workspaceDirSelect = el<HTMLSelectElement>('workspace-dir-select');
-const btnSyncWorkspace = el<HTMLButtonElement>('btn-sync-workspace');
-const btnOpenWsSettings = el<HTMLButtonElement>('btn-open-ws-settings');
-const workspaceToolsToggle = el<HTMLInputElement>('workspace-tools-toggle');
 const workspaceSettingsSection = el<HTMLElement>('workspace-settings-section');
 const allowedDirsList = el<HTMLElement>('allowed-dirs-list');
 const setAddDirPath = el<HTMLInputElement>('set-add-dir-path');
@@ -249,6 +252,9 @@ const btnAddDir = el<HTMLButtonElement>('btn-add-dir');
 const setAutoSyncWorkspace = el<HTMLInputElement>('set-auto-sync-workspace');
 const setAutoWorkspaceWritable = el<HTMLInputElement>('set-auto-workspace-writable');
 const setRequireWriteApproval = el<HTMLInputElement>('set-require-write-approval');
+const setBlockSensitiveFiles = el<HTMLInputElement>('set-block-sensitive-files');
+
+const chatMessages = el<HTMLElement>('chat-messages');
 
 const attachedFilesRow = el<HTMLElement>('attached-files-row');
 const filePickerDrawer = el<HTMLElement>('file-picker-drawer');
@@ -256,11 +262,34 @@ const btnPickerUp = el<HTMLButtonElement>('btn-picker-up');
 const pickerPathLabel = el<HTMLElement>('picker-path-label');
 const btnPickerClose = el<HTMLButtonElement>('btn-picker-close');
 const pickerEntries = el<HTMLElement>('picker-entries');
-const btnAttachFile = el<HTMLButtonElement>('btn-attach-file');
 
-const chatMessages = el<HTMLElement>('chat-messages');
+const modelPopover = el<HTMLElement>('model-popover');
+const modelPopoverTitle = el<HTMLElement>('model-popover-title');
+const btnRefreshModels = el<HTMLButtonElement>('btn-refresh-models');
+const btnCloseModelPopover = el<HTMLButtonElement>('btn-close-model-popover');
+const modelPopoverList = el<HTMLElement>('model-popover-list');
+const routerCustomRow = el<HTMLElement>('router-custom-row');
+const routerModelCustom = el<HTMLInputElement>('router-model-custom');
+const btnApplyCustomModel = el<HTMLButtonElement>('btn-apply-custom-model');
+const jobModelRow = el<HTMLElement>('job-model-row');
+const btnEditJobModel = el<HTMLButtonElement>('btn-edit-job-model');
+
+const workspacePopover = el<HTMLElement>('workspace-popover');
+const btnSyncWorkspace = el<HTMLButtonElement>('btn-sync-workspace');
+const btnOpenWsSettings = el<HTMLButtonElement>('btn-open-ws-settings');
+const btnCloseWorkspacePopover = el<HTMLButtonElement>('btn-close-workspace-popover');
+const workspacePopoverList = el<HTMLElement>('workspace-popover-list');
+
 const promptInput = el<HTMLTextAreaElement>('prompt-input');
+const btnAttachFile = el<HTMLButtonElement>('btn-attach-file');
+const btnModelPopover = el<HTMLButtonElement>('btn-model-popover');
+const modelPillLabel = el<HTMLElement>('model-pill-label');
+const btnWorkspacePopover = el<HTMLButtonElement>('btn-workspace-popover');
+const workspacePillLabel = el<HTMLElement>('workspace-pill-label');
+const btnToolsToggle = el<HTMLButtonElement>('btn-tools-toggle');
 const btnSend = el<HTMLButtonElement>('btn-send');
+const sendIconArrow = el<HTMLElement>('send-icon-arrow');
+const sendIconStop = el<HTMLElement>('send-icon-stop');
 const composerHint = el<HTMLElement>('composer-hint');
 
 let state: AppState | null = null;
@@ -281,7 +310,27 @@ let attachedFiles: AttachmentMeta[] = [];
 let currentBrowse: BrowseState | null = null;
 let lastFocusSyncAt = 0;
 
-const app = new App({ name: 'Nemotron Chat', version: '1.0.0' }, {});
+const app = new App({ name: 'Nemotron Chat', version: '1.1.0' }, {});
+
+function closeAllPopovers(except?: HTMLElement): void {
+  const popovers = [historyPopover, modelPopover, workspacePopover, filePickerDrawer];
+  for (const p of popovers) {
+    if (p !== except) p.classList.add('hidden');
+  }
+  btnHistoryPopover.setAttribute('aria-expanded', String(!historyPopover.classList.contains('hidden')));
+  btnModelPopover.setAttribute('aria-expanded', String(!modelPopover.classList.contains('hidden')));
+  btnWorkspacePopover.setAttribute('aria-expanded', String(!workspacePopover.classList.contains('hidden')));
+}
+
+function togglePopover(pop: HTMLElement): boolean {
+  const willOpen = pop.classList.contains('hidden');
+  closeAllPopovers(willOpen ? pop : undefined);
+  pop.classList.toggle('hidden', !willOpen);
+  btnHistoryPopover.setAttribute('aria-expanded', String(!historyPopover.classList.contains('hidden')));
+  btnModelPopover.setAttribute('aria-expanded', String(!modelPopover.classList.contains('hidden')));
+  btnWorkspacePopover.setAttribute('aria-expanded', String(!workspacePopover.classList.contains('hidden')));
+  return willOpen;
+}
 
 function escapeHtml(text: string): string {
   return text
@@ -378,7 +427,7 @@ function renderMarkdown(container: HTMLElement, raw: string): void {
     langSpan.textContent = lang;
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
-    copyBtn.className = 'btn btn-sm';
+    copyBtn.className = 'btn btn-xs';
     copyBtn.textContent = 'Copy';
     copyBtn.addEventListener('click', async () => {
       try {
@@ -465,6 +514,25 @@ function formatUsd(val: number): string {
   return `$${val.toFixed(2)}`;
 }
 
+function pathBasename(p: string): string {
+  const clean = (p || '').replace(/\/+$/, '');
+  if (!clean) return p;
+  const idx = clean.lastIndexOf('/');
+  return idx >= 0 ? clean.slice(idx + 1) || clean : clean;
+}
+
+function shortModelLabel(id: string, models: RouterModelOption[]): string {
+  const found = models.find((m) => m.id === id);
+  if (found?.label) {
+    return found.label
+      .replace(/^NVIDIA\s+/i, '')
+      .replace(/\s*\([^)]*\)\s*$/, '')
+      .trim();
+  }
+  const slashIdx = id.lastIndexOf('/');
+  return (slashIdx >= 0 ? id.slice(slashIdx + 1) : id).replace(/^NVIDIA-/i, '');
+}
+
 function renderRouterBar(s: AppState): void {
   const billing = s.hfBilling;
   routerCreditsPill.className = 'pill';
@@ -482,7 +550,7 @@ function renderRouterBar(s: AppState): void {
   } else {
     routerCreditsPill.classList.add('pill-off');
     routerCreditsPill.textContent = 'Credits: —';
-    routerCreditsPill.title = 'Click Check to fetch Hugging Face credits';
+    routerCreditsPill.title = 'Click refresh to fetch Hugging Face credits';
   }
 
   const spend = s.routerSpend;
@@ -494,11 +562,10 @@ function renderRouterBar(s: AppState): void {
     `All ~${formatUsd(totalCost)}`,
   ];
   if (pricing) {
-    parts.push(`$${pricing.inputPer1M.toFixed(2)}/$${pricing.outputPer1M.toFixed(2)} per 1M`);
-  } else if (s.hfTokenPresent) {
-    parts.push('rates: Check');
+    parts.push(`$${pricing.inputPer1M.toFixed(2)}/$${pricing.outputPer1M.toFixed(2)} /1M`);
   }
   routerCostText.textContent = parts.join(' · ');
+  routerCostText.title = routerCostText.textContent;
 }
 
 function renderJobBar(s: AppState): void {
@@ -508,7 +575,7 @@ function renderJobBar(s: AppState): void {
   for (const [flv, rate] of Object.entries(rates)) {
     const opt = document.createElement('option');
     opt.value = flv;
-    opt.textContent = `${flv} ($${Number(rate).toFixed(2)}/hr)`;
+    opt.textContent = `${flv} ($${Number(rate).toFixed(2)}/h)`;
     if (flv === currentFlavor) opt.selected = true;
     jobFlavorSelect.appendChild(opt);
   }
@@ -535,19 +602,20 @@ function renderJobBar(s: AppState): void {
     jobStatusPill.textContent = 'READY';
   } else if (stage === 'RUNNING') {
     jobStatusPill.classList.add('pill-warn');
-    jobStatusPill.textContent = 'STARTING SERVER';
+    jobStatusPill.textContent = 'STARTING';
   } else {
     jobStatusPill.classList.add('pill-warn');
     jobStatusPill.textContent = stage;
   }
 
   if (job && (job.elapsedMinutes || job.estimatedCostUsd)) {
-    jobCostText.textContent = `$${(job.estimatedCostUsd ?? 0).toFixed(3)} · ${job.elapsedMinutes ?? 0} min (${job.id.slice(0, 8)})`;
+    jobCostText.textContent = `$${(job.estimatedCostUsd ?? 0).toFixed(3)} · ${job.elapsedMinutes ?? 0}m`;
   } else if (job?.id) {
     jobCostText.textContent = `Job ${job.id.slice(0, 8)}`;
   } else {
-    jobCostText.textContent = 'No active GPU job';
+    jobCostText.textContent = 'No GPU job';
   }
+  jobCostText.title = job?.id ? `Job ${job.id}` : 'No active GPU job';
 
   btnOpenJobUi.classList.toggle('hidden', !job?.url || !isLive);
 
@@ -566,6 +634,290 @@ function renderJobBar(s: AppState): void {
   }
 }
 
+function renderHistoryPopover(s: AppState): void {
+  historyList.innerHTML = '';
+  const convs = s.conversations || [];
+  if (convs.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'picker-empty';
+    empty.textContent = 'No conversations yet.';
+    historyList.appendChild(empty);
+    return;
+  }
+
+  for (const c of convs) {
+    const isActive = c.id === s.activeConversationId;
+    const row = document.createElement('div');
+    row.className = `popover-item${isActive ? ' active' : ''}`;
+    row.setAttribute('role', 'button');
+    row.tabIndex = 0;
+
+    const main = document.createElement('div');
+    main.className = 'popover-item-main';
+    const title = document.createElement('div');
+    title.className = 'popover-item-title';
+    title.textContent = c.title || 'New Chat';
+    const sub = document.createElement('div');
+    sub.className = 'popover-item-sub';
+    sub.textContent = `${c.messageCount} msg${c.messageCount === 1 ? '' : 's'}`;
+    main.appendChild(title);
+    main.appendChild(sub);
+
+    const right = document.createElement('div');
+    right.className = 'popover-item-right';
+    if (isActive) {
+      const check = document.createElement('span');
+      check.className = 'popover-check';
+      check.textContent = '✓';
+      right.appendChild(check);
+    }
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'popover-del-btn';
+    delBtn.textContent = '×';
+    delBtn.title = 'Delete conversation';
+    delBtn.disabled = isSending;
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (isSending) return;
+      callTool('app_manage_conversation', { action: 'delete', conversation_id: c.id });
+    });
+    right.appendChild(delBtn);
+
+    const selectConv = () => {
+      if (isSending) return;
+      closeAllPopovers();
+      if (!isActive) {
+        callTool('app_manage_conversation', { action: 'select', conversation_id: c.id });
+      }
+    };
+    row.addEventListener('click', selectConv);
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        selectConv();
+      }
+    });
+
+    row.appendChild(main);
+    row.appendChild(right);
+    historyList.appendChild(row);
+  }
+}
+
+function renderModelPicker(s: AppState): void {
+  const models = s.routerModels || [];
+  if (s.mode === 'job') {
+    const repo = s.jobConfig?.modelRepo || 'nemotron';
+    modelPillLabel.textContent = `Job · ${pathBasename(repo)}`;
+    modelPopoverTitle.textContent = 'HF Job Model';
+    btnRefreshModels.classList.add('hidden');
+    routerCustomRow.classList.add('hidden');
+    jobModelRow.classList.remove('hidden');
+
+    modelPopoverList.innerHTML = '';
+    const item = document.createElement('div');
+    item.className = 'popover-item active';
+    const main = document.createElement('div');
+    main.className = 'popover-item-main';
+    const t = document.createElement('div');
+    t.className = 'popover-item-title';
+    t.textContent = repo;
+    const sub = document.createElement('div');
+    sub.className = 'popover-item-sub';
+    sub.textContent = 'Mounted into llama.cpp HF Job';
+    main.appendChild(t);
+    main.appendChild(sub);
+    const check = document.createElement('span');
+    check.className = 'popover-check';
+    check.textContent = '✓';
+    item.appendChild(main);
+    item.appendChild(check);
+    modelPopoverList.appendChild(item);
+    return;
+  }
+
+  modelPillLabel.textContent = shortModelLabel(s.routerModel, models);
+  modelPopoverTitle.textContent = 'HF Router Model';
+  btnRefreshModels.classList.remove('hidden');
+  routerCustomRow.classList.remove('hidden');
+  jobModelRow.classList.add('hidden');
+  routerModelCustom.value = s.routerModel || '';
+
+  modelPopoverList.innerHTML = '';
+  let matched = false;
+  for (const m of models) {
+    const isActive = m.id === s.routerModel;
+    if (isActive) matched = true;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `popover-item${isActive ? ' active' : ''}`;
+
+    const main = document.createElement('div');
+    main.className = 'popover-item-main';
+    const title = document.createElement('div');
+    title.className = 'popover-item-title';
+    title.textContent = m.label || m.id;
+    const sub = document.createElement('div');
+    sub.className = 'popover-item-sub';
+    const rateStr = (typeof m.inputPer1M === 'number' && typeof m.outputPer1M === 'number')
+      ? ` · $${m.inputPer1M.toFixed(2)}/$${m.outputPer1M.toFixed(2)} per 1M`
+      : '';
+    sub.textContent = `${m.id}${rateStr}`;
+    main.appendChild(title);
+    main.appendChild(sub);
+    btn.appendChild(main);
+
+    if (isActive) {
+      const check = document.createElement('span');
+      check.className = 'popover-check';
+      check.textContent = '✓';
+      btn.appendChild(check);
+    }
+
+    btn.addEventListener('click', () => {
+      closeAllPopovers();
+      routerModelCustom.value = m.id;
+      callTool('app_update_settings', { router_model: m.id });
+    });
+    modelPopoverList.appendChild(btn);
+  }
+
+  if (!matched && s.routerModel) {
+    const customBtn = document.createElement('button');
+    customBtn.type = 'button';
+    customBtn.className = 'popover-item active';
+    const main = document.createElement('div');
+    main.className = 'popover-item-main';
+    const title = document.createElement('div');
+    title.className = 'popover-item-title';
+    title.textContent = `${s.routerModel} (custom)`;
+    main.appendChild(title);
+    const check = document.createElement('span');
+    check.className = 'popover-check';
+    check.textContent = '✓';
+    customBtn.appendChild(main);
+    customBtn.appendChild(check);
+    customBtn.addEventListener('click', () => closeAllPopovers());
+    modelPopoverList.prepend(customBtn);
+  }
+}
+
+function renderWorkspacePicker(s: AppState): void {
+  const ws = s.workspace;
+  const dirs = ws?.allowedDirs || [];
+  const active = ws?.activeWorkingDir || '';
+  const detectedSet = new Set(ws?.detectedWorkspaces || []);
+  const activeEntry = dirs.find((d) => d.path === active);
+
+  if (activeEntry) {
+    workspacePillLabel.textContent = `${pathBasename(activeEntry.path)} · ${activeEntry.writable ? 'RW' : 'RO'}`;
+  } else if (dirs.length > 0) {
+    workspacePillLabel.textContent = 'No active dir';
+  } else {
+    workspacePillLabel.textContent = 'Workspace';
+  }
+
+  const toolsOn = Boolean(ws?.toolsEnabled !== false && dirs.length > 0);
+  btnToolsToggle.classList.toggle('active', toolsOn);
+  btnToolsToggle.setAttribute('aria-pressed', String(toolsOn));
+  btnToolsToggle.disabled = dirs.length === 0;
+  btnAttachFile.disabled = dirs.length === 0 || isSending;
+
+  workspacePopoverList.innerHTML = '';
+
+  const noneBtn = document.createElement('button');
+  noneBtn.type = 'button';
+  noneBtn.className = `popover-item${!active ? ' active' : ''}`;
+  const noneMain = document.createElement('div');
+  noneMain.className = 'popover-item-main';
+  const noneTitle = document.createElement('div');
+  noneTitle.className = 'popover-item-title';
+  noneTitle.textContent = dirs.length ? '(No active working dir)' : '(No allowed directories — click Sync or + Dir)';
+  noneMain.appendChild(noneTitle);
+  noneBtn.appendChild(noneMain);
+  if (!active) {
+    const check = document.createElement('span');
+    check.className = 'popover-check';
+    check.textContent = '✓';
+    noneBtn.appendChild(check);
+  }
+  noneBtn.addEventListener('click', () => {
+    closeAllPopovers();
+    callTool('app_manage_workspace', { action: 'set_active_dir', path: '' });
+  });
+  workspacePopoverList.appendChild(noneBtn);
+
+  for (const d of dirs) {
+    const isActive = d.path === active;
+    const row = document.createElement('div');
+    row.className = `popover-item${isActive ? ' active' : ''}`;
+    row.setAttribute('role', 'button');
+    row.tabIndex = 0;
+
+    const main = document.createElement('div');
+    main.className = 'popover-item-main';
+    const title = document.createElement('div');
+    title.className = 'popover-item-title';
+    title.textContent = pathBasename(d.path) || d.path;
+    const sub = document.createElement('div');
+    sub.className = 'popover-item-sub';
+    sub.textContent = d.path;
+    main.appendChild(title);
+    main.appendChild(sub);
+
+    const right = document.createElement('div');
+    right.className = 'popover-item-right';
+
+    if (detectedSet.has(d.path)) {
+      const openBadge = document.createElement('span');
+      openBadge.className = 'perm-auto';
+      openBadge.textContent = 'OPEN';
+      right.appendChild(openBadge);
+    }
+
+    const permBtn = document.createElement('button');
+    permBtn.type = 'button';
+    permBtn.className = `perm-badge ${d.writable ? 'perm-rw' : 'perm-ro'}`;
+    permBtn.textContent = d.writable ? 'RW' : 'RO';
+    permBtn.title = d.writable ? 'Switch to read-only' : 'Allow writes/edits';
+    permBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callTool('app_manage_workspace', {
+        action: 'toggle_writable',
+        path: d.path,
+        writable: !d.writable,
+      });
+    });
+    right.appendChild(permBtn);
+
+    if (isActive) {
+      const check = document.createElement('span');
+      check.className = 'popover-check';
+      check.textContent = '✓';
+      right.appendChild(check);
+    }
+
+    const selectDir = () => {
+      closeAllPopovers();
+      callTool('app_manage_workspace', { action: 'set_active_dir', path: d.path });
+    };
+    row.addEventListener('click', selectDir);
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        selectDir();
+      }
+    });
+
+    row.appendChild(main);
+    row.appendChild(right);
+    workspacePopoverList.appendChild(row);
+  }
+}
+
 function renderSettings(s: AppState): void {
   setSystemPrompt.value = s.activeConversation?.systemPrompt || '';
   setTemperature.value = String(s.temperature ?? 0.6);
@@ -580,34 +932,8 @@ function renderSettings(s: AppState): void {
   setAutoSyncWorkspace.checked = ws?.autoSyncWorkspace !== false;
   setAutoWorkspaceWritable.checked = ws?.autoWorkspaceWritable !== false;
   setRequireWriteApproval.checked = ws?.requireWriteApproval !== false;
+  setBlockSensitiveFiles.checked = ws?.blockSensitiveFiles !== false;
   renderAllowedDirsList(ws?.allowedDirs || [], ws?.detectedWorkspaces || []);
-}
-
-function renderWorkspaceBar(s: AppState): void {
-  const ws = s.workspace;
-  const dirs = ws?.allowedDirs || [];
-  const active = ws?.activeWorkingDir || '';
-  const detectedSet = new Set(ws?.detectedWorkspaces || []);
-
-  workspaceDirSelect.innerHTML = '';
-  const noneOpt = document.createElement('option');
-  noneOpt.value = '';
-  noneOpt.textContent = dirs.length ? '(No active working dir)' : '(No workspace dirs — click Sync or + Dir)';
-  workspaceDirSelect.appendChild(noneOpt);
-
-  for (const d of dirs) {
-    const opt = document.createElement('option');
-    opt.value = d.path;
-    const tag = d.writable ? 'RW' : 'RO';
-    const openPrefix = detectedSet.has(d.path) ? 'OPEN · ' : '';
-    opt.textContent = `[${openPrefix}${tag}] ${d.path}`;
-    if (d.path === active) opt.selected = true;
-    workspaceDirSelect.appendChild(opt);
-  }
-
-  workspaceToolsToggle.checked = ws?.toolsEnabled !== false;
-  workspaceToolsToggle.disabled = dirs.length === 0;
-  btnAttachFile.disabled = dirs.length === 0 || isSending;
 }
 
 function renderAllowedDirsList(dirs: AllowedDir[], detectedWorkspaces: string[] = []): void {
@@ -714,7 +1040,7 @@ function renderBrowseEntries(browse: BrowseState): void {
     const empty = document.createElement('div');
     empty.className = 'picker-empty';
     empty.textContent = browse.isRoot
-      ? 'No allowed directories configured. Click + Dir above to add one.'
+      ? 'No allowed directories configured. Open Workspace → + Dir to add one.'
       : 'Directory is empty.';
     pickerEntries.appendChild(empty);
     return;
@@ -798,7 +1124,7 @@ function populatePendingBody(card: HTMLElement, statusText: string, steps: ToolS
   if (activeTurnId) {
     const stopBtn = document.createElement('button');
     stopBtn.type = 'button';
-    stopBtn.className = 'btn btn-danger btn-sm';
+    stopBtn.className = 'btn btn-danger btn-xs';
     stopBtn.textContent = 'Stop';
     stopBtn.addEventListener('click', () => {
       cancelActiveTurn();
@@ -835,9 +1161,15 @@ function buildPendingCard(modelLabel: string, backend: 'router' | 'job', statusT
 
   const head = document.createElement('div');
   head.className = 'msg-head';
+  const whoWrap = document.createElement('span');
+  whoWrap.className = 'msg-head-who';
+  const dot = document.createElement('span');
+  dot.className = 'msg-dot';
   const who = document.createElement('strong');
   who.textContent = modelLabel;
-  head.appendChild(who);
+  whoWrap.appendChild(dot);
+  whoWrap.appendChild(who);
+  head.appendChild(whoWrap);
   const tag = document.createElement('span');
   tag.textContent = backend === 'job' ? 'HF Job' : 'HF Router';
   head.appendChild(tag);
@@ -881,9 +1213,25 @@ function buildApprovalCard(approval: PendingApproval): HTMLElement {
   pathEl.textContent = approval.targetPath;
   card.appendChild(pathEl);
 
-  const diffEl = document.createElement('pre');
+  const diffEl = document.createElement('div');
   diffEl.className = 'approval-diff';
-  diffEl.textContent = approval.diff;
+  const lines = (approval.diff || '').split('\n');
+  for (const line of lines) {
+    const row = document.createElement('div');
+    let cls = 'diff-ctx';
+    if (line.startsWith('+++') || line.startsWith('---')) {
+      cls = 'diff-meta';
+    } else if (line.startsWith('@@')) {
+      cls = 'diff-hunk';
+    } else if (line.startsWith('+')) {
+      cls = 'diff-add';
+    } else if (line.startsWith('-')) {
+      cls = 'diff-del';
+    }
+    row.className = `diff-line ${cls}`;
+    row.textContent = line || ' ';
+    diffEl.appendChild(row);
+  }
   card.appendChild(diffEl);
 
   const actions = document.createElement('div');
@@ -925,11 +1273,21 @@ function renderMessages(s: AppState): void {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
     const modeLabel = s.mode === 'router'
-      ? `HF Router (${s.routerModel})`
+      ? `HF Router · ${shortModelLabel(s.routerModel, s.routerModels || [])}`
       : s.activeJob?.ready
         ? `HF Job ${s.activeJob.id.slice(0, 8)} (READY)`
         : 'HF Job mode (start or attach a job above)';
-    empty.innerHTML = `<h3>NVIDIA Nemotron</h3><p>Active backend: <strong>${escapeHtml(modeLabel)}</strong></p><p>Ask a question below, attach files from your allowed workspace directories, or switch backends at the top.</p>`;
+    empty.innerHTML = `
+      <svg class="empty-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="42" height="42" aria-hidden="true">
+        <rect x="14" y="18" width="100" height="78" rx="18" fill="#101820" stroke="#76B900" stroke-width="6"/>
+        <path d="M44 96 L32 114 L60 96 Z" fill="#101820" stroke="#76B900" stroke-width="6" stroke-linejoin="round"/>
+        <rect x="41" y="92" width="22" height="8" fill="#101820"/>
+        <path d="M70 30 L47 60 H64 L57 84 L82 52 H65 Z" fill="#76B900"/>
+      </svg>
+      <h3>NVIDIA Nemotron</h3>
+      <p><strong>${escapeHtml(modeLabel)}</strong></p>
+      <p>Ask a question below, pick a model or workspace directory from the toolbar, or attach files.</p>
+    `;
     chatMessages.appendChild(empty);
     return;
   }
@@ -940,9 +1298,17 @@ function renderMessages(s: AppState): void {
 
     const head = document.createElement('div');
     head.className = 'msg-head';
+    const whoWrap = document.createElement('span');
+    whoWrap.className = 'msg-head-who';
+    if (m.role === 'assistant') {
+      const dot = document.createElement('span');
+      dot.className = 'msg-dot';
+      whoWrap.appendChild(dot);
+    }
     const who = document.createElement('strong');
     who.textContent = m.role === 'user' ? 'You' : (m.model || 'Nemotron');
-    head.appendChild(who);
+    whoWrap.appendChild(who);
+    head.appendChild(whoWrap);
     if (m.backend) {
       const tag = document.createElement('span');
       tag.textContent = m.backend === 'job' ? 'HF Job' : 'HF Router';
@@ -1031,7 +1397,7 @@ function renderMessages(s: AppState): void {
       actions.className = 'inline-row';
       const copyReplyBtn = document.createElement('button');
       copyReplyBtn.type = 'button';
-      copyReplyBtn.className = 'btn btn-sm';
+      copyReplyBtn.className = 'btn btn-xs';
       copyReplyBtn.textContent = 'Copy';
       copyReplyBtn.addEventListener('click', async () => {
         try {
@@ -1047,7 +1413,7 @@ function renderMessages(s: AppState): void {
       if (canSendToHost) {
         const sendHostBtn = document.createElement('button');
         sendHostBtn.type = 'button';
-        sendHostBtn.className = 'btn btn-sm';
+        sendHostBtn.className = 'btn btn-xs';
         sendHostBtn.textContent = 'Send to Antigravity';
         sendHostBtn.addEventListener('click', async () => {
           sendHostBtn.disabled = true;
@@ -1097,45 +1463,27 @@ function renderMessages(s: AppState): void {
   chatMessages.scrollTop = chatMessages.scrollHeight;
 }
 
+function renderSendButton(): void {
+  const canStop = isSending && Boolean(activeTurnId);
+  btnSend.classList.toggle('is-stop', canStop);
+  sendIconArrow.classList.toggle('hidden', canStop);
+  sendIconStop.classList.toggle('hidden', !canStop);
+  btnSend.disabled = isSending && !canStop;
+  btnSend.title = canStop ? 'Stop generation' : 'Send message';
+  btnSend.setAttribute('aria-label', canStop ? 'Stop generation' : 'Send message');
+}
+
 function applyState(next: AppState): void {
   state = next;
   tokenWarning.classList.toggle('hidden', Boolean(next.hfTokenPresent));
 
   modeRouterBtn.classList.toggle('active', next.mode === 'router');
   modeJobBtn.classList.toggle('active', next.mode === 'job');
-  routerBar.classList.toggle('hidden', next.mode !== 'router');
-  jobBar.classList.toggle('hidden', next.mode !== 'job');
-
-  convSelect.innerHTML = '';
-  for (const c of next.conversations || []) {
-    const opt = document.createElement('option');
-    opt.value = c.id;
-    opt.textContent = `${c.title} (${c.messageCount})`;
-    if (c.id === next.activeConversationId) opt.selected = true;
-    convSelect.appendChild(opt);
+  routerCostStrip.classList.toggle('hidden', next.mode !== 'router');
+  jobCostStrip.classList.toggle('hidden', next.mode !== 'job');
+  if (next.mode !== 'job') {
+    runningJobsRow.classList.add('hidden');
   }
-
-  routerModelSelect.innerHTML = '';
-  const models = next.routerModels || [];
-  let matched = false;
-  for (const m of models) {
-    const opt = document.createElement('option');
-    opt.value = m.id;
-    opt.textContent = m.label || m.id;
-    if (m.id === next.routerModel) {
-      opt.selected = true;
-      matched = true;
-    }
-    routerModelSelect.appendChild(opt);
-  }
-  if (!matched && next.routerModel) {
-    const customOpt = document.createElement('option');
-    customOpt.value = next.routerModel;
-    customOpt.textContent = `${next.routerModel} (custom)`;
-    customOpt.selected = true;
-    routerModelSelect.prepend(customOpt);
-  }
-  routerModelCustom.value = next.routerModel || '';
 
   if (
     next.activeTurn &&
@@ -1153,26 +1501,30 @@ function applyState(next: AppState): void {
 
   renderRouterBar(next);
   renderJobBar(next);
-  renderWorkspaceBar(next);
+  renderHistoryPopover(next);
+  renderModelPicker(next);
+  renderWorkspacePicker(next);
   renderSettings(next);
   renderMessages(next);
   updatePolling();
 
-  convSelect.disabled = isSending;
+  btnHistoryPopover.disabled = isSending;
   btnNewConv.disabled = isSending;
   btnClearConv.disabled = isSending;
-  btnDeleteConv.disabled = isSending;
+  btnHistoryNew.disabled = isSending;
 
+  let hint = '';
   if (isSending) {
-    composerHint.textContent = 'Waiting for Nemotron...';
+    hint = 'Waiting for Nemotron...';
   } else if (next.pendingApproval && next.pendingApproval.conversationId === next.activeConversationId) {
-    composerHint.textContent = 'Approve or reject the pending file change above to continue.';
+    hint = 'Approve or reject the pending file change above to continue.';
   } else if (next.mode === 'job' && (!next.activeJob || next.activeJob.stage !== 'RUNNING' || !next.activeJob.ready)) {
-    composerHint.textContent = 'HF Job mode: click Start Job and wait until status is READY.';
-  } else {
-    composerHint.textContent = '';
+    hint = 'HF Job mode: click Start above and wait until status is READY.';
   }
-  btnSend.disabled = isSending;
+  composerHint.textContent = hint;
+  composerHint.classList.toggle('hidden', !hint);
+
+  renderSendButton();
 }
 
 async function callTool(name: string, args: Record<string, unknown>): Promise<AppState | null> {
@@ -1229,6 +1581,7 @@ async function cancelActiveTurn(): Promise<void> {
 function startTurnPolling(turnId: string, restoreCtx: RestorePromptContext | null): void {
   stopTurnPolling();
   activeTurnId = turnId;
+  renderSendButton();
 
   const pollOnce = async () => {
     if (activeTurnId !== turnId) return;
@@ -1380,7 +1733,7 @@ async function handleSend(): Promise<void> {
   autoSizePrompt();
   attachedFiles = [];
   renderAttachedFiles();
-  filePickerDrawer.classList.add('hidden');
+  closeAllPopovers();
   applyState(state);
 
   const fallbackSync = async () => {
@@ -1445,39 +1798,67 @@ async function handleSend(): Promise<void> {
 
 function autoSizePrompt(): void {
   promptInput.style.height = 'auto';
-  promptInput.style.height = `${Math.min(150, Math.max(44, promptInput.scrollHeight))}px`;
+  promptInput.style.height = `${Math.min(150, Math.max(40, promptInput.scrollHeight))}px`;
 }
 
-modeRouterBtn.addEventListener('click', () => callTool('app_update_settings', { mode: 'router' }));
-modeJobBtn.addEventListener('click', () => callTool('app_update_settings', { mode: 'job' }));
+modeRouterBtn.addEventListener('click', () => {
+  closeAllPopovers();
+  callTool('app_update_settings', { mode: 'router' });
+});
+modeJobBtn.addEventListener('click', () => {
+  closeAllPopovers();
+  callTool('app_update_settings', { mode: 'job' });
+});
 
-convSelect.addEventListener('change', () => {
-  callTool('app_manage_conversation', { action: 'select', conversation_id: convSelect.value });
+btnHistoryPopover.addEventListener('click', (e) => {
+  e.stopPropagation();
+  togglePopover(historyPopover);
 });
 btnNewConv.addEventListener('click', () => {
+  closeAllPopovers();
+  callTool('app_manage_conversation', { action: 'new' });
+});
+btnHistoryNew.addEventListener('click', () => {
+  closeAllPopovers();
   callTool('app_manage_conversation', { action: 'new' });
 });
 btnClearConv.addEventListener('click', () => {
   if (!state) return;
+  closeAllPopovers();
   callTool('app_manage_conversation', { action: 'clear', conversation_id: state.activeConversationId });
 });
-btnDeleteConv.addEventListener('click', () => {
-  if (!state) return;
-  callTool('app_manage_conversation', { action: 'delete', conversation_id: state.activeConversationId });
-});
 
-btnSettings.addEventListener('click', () => settingsDrawer.classList.toggle('hidden'));
+btnSettings.addEventListener('click', () => {
+  closeAllPopovers();
+  settingsDrawer.classList.toggle('hidden');
+});
 btnCloseSettings.addEventListener('click', () => settingsDrawer.classList.add('hidden'));
 btnDismissError.addEventListener('click', () => showError(null));
 
-routerModelSelect.addEventListener('change', () => {
-  routerModelCustom.value = routerModelSelect.value;
-  callTool('app_update_settings', { router_model: routerModelSelect.value });
+btnModelPopover.addEventListener('click', (e) => {
+  e.stopPropagation();
+  togglePopover(modelPopover);
 });
+btnCloseModelPopover.addEventListener('click', () => closeAllPopovers());
 btnApplyCustomModel.addEventListener('click', () => {
   const val = routerModelCustom.value.trim();
-  if (val) callTool('app_update_settings', { router_model: val });
+  if (val) {
+    closeAllPopovers();
+    callTool('app_update_settings', { router_model: val });
+  }
 });
+routerModelCustom.addEventListener('keydown', (e: KeyboardEvent) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    btnApplyCustomModel.click();
+  }
+});
+btnEditJobModel.addEventListener('click', () => {
+  closeAllPopovers();
+  settingsDrawer.classList.remove('hidden');
+  setJobModelRepo.focus();
+});
+
 btnRefreshModels.addEventListener('click', async () => {
   btnRefreshModels.disabled = true;
   await callTool('app_list_router_models', {});
@@ -1549,10 +1930,17 @@ btnSaveSettings.addEventListener('click', async () => {
       autoSyncWorkspace: setAutoSyncWorkspace.checked,
       autoWorkspaceWritable: setAutoWorkspaceWritable.checked,
       requireWriteApproval: setRequireWriteApproval.checked,
+      blockSensitiveFiles: setBlockSensitiveFiles.checked,
     },
   });
   settingsDrawer.classList.add('hidden');
 });
+
+btnWorkspacePopover.addEventListener('click', (e) => {
+  e.stopPropagation();
+  togglePopover(workspacePopover);
+});
+btnCloseWorkspacePopover.addEventListener('click', () => closeAllPopovers());
 
 btnSyncWorkspace.addEventListener('click', async () => {
   btnSyncWorkspace.disabled = true;
@@ -1560,21 +1948,17 @@ btnSyncWorkspace.addEventListener('click', async () => {
   btnSyncWorkspace.disabled = false;
 });
 
-workspaceDirSelect.addEventListener('change', () => {
-  callTool('app_manage_workspace', {
-    action: 'set_active_dir',
-    path: workspaceDirSelect.value,
-  });
-});
-
-workspaceToolsToggle.addEventListener('change', () => {
+btnToolsToggle.addEventListener('click', () => {
+  if (!state) return;
+  const current = state.workspace?.toolsEnabled !== false;
   callTool('app_manage_workspace', {
     action: 'set_options',
-    tools_enabled: workspaceToolsToggle.checked,
+    tools_enabled: !current,
   });
 });
 
 btnOpenWsSettings.addEventListener('click', () => {
+  closeAllPopovers();
   settingsDrawer.classList.remove('hidden');
   workspaceSettingsSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   setAddDirPath.focus();
@@ -1601,18 +1985,16 @@ setAddDirPath.addEventListener('keydown', (e: KeyboardEvent) => {
   }
 });
 
-btnAttachFile.addEventListener('click', () => {
-  const willOpen = filePickerDrawer.classList.contains('hidden');
-  filePickerDrawer.classList.toggle('hidden', !willOpen);
-  if (willOpen) {
+btnAttachFile.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const opened = togglePopover(filePickerDrawer);
+  if (opened) {
     const startPath = state?.workspace?.activeWorkingDir || undefined;
     browseDir(startPath);
   }
 });
 
-btnPickerClose.addEventListener('click', () => {
-  filePickerDrawer.classList.add('hidden');
-});
+btnPickerClose.addEventListener('click', () => closeAllPopovers());
 
 btnPickerUp.addEventListener('click', () => {
   if (!currentBrowse || currentBrowse.isRoot) return;
@@ -1628,7 +2010,13 @@ btnAttachJobId.addEventListener('click', async () => {
   }
 });
 
-btnSend.addEventListener('click', handleSend);
+btnSend.addEventListener('click', () => {
+  if (isSending && activeTurnId) {
+    cancelActiveTurn();
+  } else {
+    handleSend();
+  }
+});
 promptInput.addEventListener('input', autoSizePrompt);
 promptInput.addEventListener('keydown', (e: KeyboardEvent) => {
   if (e.key === 'Enter' && !e.shiftKey) {
@@ -1637,9 +2025,31 @@ promptInput.addEventListener('keydown', (e: KeyboardEvent) => {
   }
 });
 
+document.addEventListener('click', (e: MouseEvent) => {
+  const target = e.target as Node | null;
+  if (!target) return;
+  const insidePopover = [historyPopover, modelPopover, workspacePopover, filePickerDrawer].some((p) =>
+    p.contains(target)
+  );
+  const insideTrigger = [btnHistoryPopover, btnModelPopover, btnWorkspacePopover, btnAttachFile].some((b) =>
+    b.contains(target)
+  );
+  if (!insidePopover && !insideTrigger) {
+    closeAllPopovers();
+  }
+});
+
+document.addEventListener('keydown', (e: KeyboardEvent) => {
+  if (e.key === 'Escape') {
+    closeAllPopovers();
+    settingsDrawer.classList.add('hidden');
+  }
+});
+
 // Register handlers BEFORE app.connect() so no initial tool result is missed
 app.ontoolinput = () => {
   composerHint.textContent = 'Loading Nemotron Chat...';
+  composerHint.classList.remove('hidden');
 };
 app.ontoolresult = (result) => {
   initialResultSeen = true;
@@ -1656,6 +2066,7 @@ app.ontoolcancelled = () => {
   isJobBusy = false;
   if (state) applyState(state);
   composerHint.textContent = 'Cancelled.';
+  composerHint.classList.remove('hidden');
 };
 app.onhostcontextchanged = (ctx) => {
   if (ctx.theme) applyDocumentTheme(ctx.theme);
