@@ -771,6 +771,143 @@ class WorkspaceAndLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(payload["routerSpend"]["conversationCostUsd"], 0.0024, places=6)
         self.assertAlmostEqual(payload["routerSpend"]["totalTrackedCostUsd"], 0.0024, places=6)
 
+    async def test_zero_bucket_job_command_and_clear_bucket(self) -> None:
+        self.assertEqual(
+            server._resolve_job_command({"bucket": "", "command": []}),
+            server.DEFAULT_ZERO_BUCKET_COMMAND,
+        )
+        # Legacy default command without bucket should auto-upgrade to zero-bucket launcher
+        self.assertEqual(
+            server._resolve_job_command({"bucket": "", "command": list(server.LEGACY_BUCKET_JOB_COMMAND)}),
+            server.DEFAULT_ZERO_BUCKET_COMMAND,
+        )
+        # With bucket set, use bucket serve.sh
+        self.assertEqual(
+            server._resolve_job_command({"bucket": "user/my-bucket", "command": []}),
+            server.LEGACY_BUCKET_JOB_COMMAND,
+        )
+        # Custom explicit command is preserved
+        custom_cmd = ["/bin/sh", "-c", "echo custom"]
+        self.assertEqual(server._resolve_job_command({"bucket": "", "command": custom_cmd}), custom_cmd)
+
+        # Updating bucket then clearing it back to "" works cleanly
+        await server.app_update_settings(job_config={"bucket": "user/my-bucket"})
+        self.assertEqual(server.load_state()["jobConfig"]["bucket"], "user/my-bucket")
+        await server.app_update_settings(job_config={"bucket": ""})
+        self.assertEqual(server.load_state()["jobConfig"]["bucket"], "")
+
+        # start_nemotron_job succeeds without a bucket using Volume(type="model") only
+        fake_job = SimpleNamespace(
+            id="job_zero_bucket_1",
+            status=SimpleNamespace(stage="SCHEDULING", message=None),
+            flavor="t4-small",
+            created_at=None,
+            started_at=None,
+            durations=None,
+            volumes=[],
+        )
+        with patch.dict(os.environ, {"HF_TOKEN": "hf_test_token"}), patch.object(
+            server.HfApi, "run_job", return_value=fake_job
+        ) as mock_run:
+            res = await server.start_nemotron_job(flavor="t4-small")
+            self.assertFalse(res.isError)
+            kwargs = mock_run.call_args.kwargs
+            self.assertEqual(kwargs["command"], server.DEFAULT_ZERO_BUCKET_COMMAND)
+            self.assertEqual(len(kwargs["volumes"]), 1)
+            self.assertEqual(kwargs["volumes"][0].type, "model")
+
+    def test_save_conversation_update_preserves_concurrent_settings(self) -> None:
+        initial = server.load_state()
+        conv = copy.deepcopy(initial["conversations"][0])
+
+        # Simulate user changing Settings on disk while background turn is running
+        updated_settings = server.load_state()
+        updated_settings["mode"] = "job"
+        updated_settings["temperature"] = 0.2
+        updated_settings["jobConfig"]["flavor"] = "a10g-small"
+        server.save_state(updated_settings)
+
+        # Background turn saves a new message using save_conversation_update
+        conv["messages"].append({"id": "m1", "role": "user", "content": "Hello", "createdAt": "2026-12-09T00:00:00Z"})
+        merged = server.save_conversation_update(conv, router_pricing={"m/x": {"provider": "p", "inputPer1M": 0.1, "outputPer1M": 0.2}})
+
+        self.assertEqual(merged["mode"], "job")
+        self.assertEqual(merged["temperature"], 0.2)
+        self.assertEqual(merged["jobConfig"]["flavor"], "a10g-small")
+        self.assertEqual(len(merged["conversations"][0]["messages"]), 1)
+        self.assertIn("m/x", merged["routerPricing"])
+
+    def test_sensitive_files_large_files_atomic_write_and_ttl_prune(self) -> None:
+        allowed = [{"path": str(self.rw_dir), "writable": True}]
+        (self.rw_dir / ".env").write_text("API_SECRET=supersecret123\n", encoding="utf-8")
+        (self.rw_dir / ".env.example").write_text("API_SECRET=changeme\n", encoding="utf-8")
+        (self.rw_dir / "private.key").write_text("PRIVATE KEY\n", encoding="utf-8")
+        (self.rw_dir / "code.py").write_text("API_SECRET = 'ok_in_code'\n", encoding="utf-8")
+
+        # Sensitive files blocked by default for read, grep, write/edit, and attachments
+        with self.assertRaises(PermissionError):
+            server._tool_read_file({"path": ".env"}, allowed, str(self.rw_dir), block_sensitive=True)
+        with self.assertRaises(PermissionError):
+            server._tool_read_file({"path": "private.key"}, allowed, str(self.rw_dir), block_sensitive=True)
+        with self.assertRaises(PermissionError):
+            server._tool_edit_file(
+                {"path": ".env", "old_text": "supersecret123", "new_text": "x"},
+                allowed,
+                str(self.rw_dir),
+                block_sensitive=True,
+            )
+        with self.assertRaises(PermissionError):
+            server._load_attached_files([".env"], allowed, str(self.rw_dir), block_sensitive=True)
+
+        # .env.example remains readable
+        ex = server._tool_read_file({"path": ".env.example"}, allowed, str(self.rw_dir), block_sensitive=True)
+        self.assertIn("changeme", ex["content"])
+
+        # Grep skips .env when block_sensitive=True, includes code.py
+        grep_safe = server._tool_grep_search({"query": "API_SECRET"}, allowed, str(self.rw_dir), block_sensitive=True)
+        self.assertIn("code.py:1:", grep_safe["content"])
+        self.assertNotIn("supersecret123", grep_safe["content"])
+
+        # Opting out allows reading .env
+        env_allowed = server._tool_read_file({"path": ".env"}, allowed, str(self.rw_dir), block_sensitive=False)
+        self.assertIn("supersecret123", env_allowed["content"])
+
+        # Large file size guard prevents loading multi-MB files
+        huge = self.rw_dir / "huge.log"
+        huge.write_text("x\n", encoding="utf-8")
+        with patch.object(server, "MAX_READ_FILE_BYTES", 10):
+            huge.write_text("0123456789abcdef\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                server._tool_read_file({"path": "huge.log"}, allowed, str(self.rw_dir))
+
+        # Bounded attachment truncation uses bounded read
+        big_att = self.rw_dir / "big_att.txt"
+        big_att.write_text("A" * (server.MAX_ATTACH_BYTES + 500), encoding="utf-8")
+        metas, block = server._load_attached_files(["big_att.txt"], allowed, str(self.rw_dir))
+        self.assertEqual(len(metas), 1)
+        self.assertIn("truncated at", block)
+
+        # Atomic write leaves no stray .tmp files behind
+        server._tool_write_file({"path": "atomic.txt", "content": "v1"}, allowed, str(self.rw_dir))
+        server._tool_edit_file({"path": "atomic.txt", "old_text": "v1", "new_text": "v2"}, allowed, str(self.rw_dir))
+        self.assertEqual((self.rw_dir / "atomic.txt").read_text(encoding="utf-8"), "v2")
+        leftovers = [p.name for p in self.rw_dir.iterdir() if p.name.endswith(".tmp")]
+        self.assertEqual(leftovers, [])
+
+        # TTL pruning removes old finished turns & approvals, keeps active/fresh ones
+        server._PENDING_APPROVALS["old_a"] = {"id": "old_a", "createdMono": 100.0}
+        server._PENDING_APPROVALS["new_a"] = {"id": "new_a", "createdMono": 1950.0}
+        server._ACTIVE_TURNS["old_t"] = {"id": "old_t", "status": "done", "startedMono": 90.0, "finishedMono": 100.0}
+        server._ACTIVE_TURNS["run_t"] = {"id": "run_t", "status": "running", "startedMono": 100.0}
+        server._ACTIVE_TURNS["new_t"] = {"id": "new_t", "status": "done", "startedMono": 1940.0, "finishedMono": 1950.0}
+
+        server._prune_stale_runtime_records(now_mono=2000.0, ttl_secs=900.0)
+        self.assertNotIn("old_a", server._PENDING_APPROVALS)
+        self.assertIn("new_a", server._PENDING_APPROVALS)
+        self.assertNotIn("old_t", server._ACTIVE_TURNS)
+        self.assertIn("run_t", server._ACTIVE_TURNS)
+        self.assertIn("new_t", server._ACTIVE_TURNS)
+
 
 if __name__ == "__main__":
     unittest.main()

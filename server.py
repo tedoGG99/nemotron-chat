@@ -59,6 +59,15 @@ ENTRYPOINTS_META: dict[str, Any] = {
     },
 }
 
+LEGACY_BUCKET_JOB_COMMAND: list[str] = ["/bin/sh", "/bucket/code/serve.sh"]
+DEFAULT_ZERO_BUCKET_COMMAND: list[str] = [
+    "/bin/sh",
+    "-c",
+    'MODEL=$(find /models -maxdepth 3 -name "*.gguf" | sort | head -n 1); '
+    'if [ -z "$MODEL" ]; then echo "No GGUF model found in /models" >&2; exit 1; fi; '
+    'exec llama-server -m "$MODEL" --host 0.0.0.0 --port 8080 --jinja -ngl 99 -c 32768',
+]
+
 DEFAULT_JOB_CONFIG: dict[str, Any] = {
     "flavor": "l4x1",
     "timeout": "2h",
@@ -66,7 +75,7 @@ DEFAULT_JOB_CONFIG: dict[str, Any] = {
     "image": "ghcr.io/ggml-org/llama.cpp:full-cuda13-b11459",
     "modelRepo": "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB",
     "bucket": "",
-    "command": ["/bin/sh", "/bucket/code/serve.sh"],
+    "command": [],
 }
 
 DEFAULT_WORKSPACE_CONFIG: dict[str, Any] = {
@@ -74,12 +83,39 @@ DEFAULT_WORKSPACE_CONFIG: dict[str, Any] = {
     "activeWorkingDir": "",
     "toolsEnabled": True,
     "requireWriteApproval": True,
+    "blockSensitiveFiles": True,
     "autoSyncWorkspace": True,
     "autoWorkspaceWritable": True,
     "lastAutoWorkspace": "",
     "ignoredAutoDirs": [],
     "detectedWorkspaces": [],
 }
+
+SENSITIVE_FILE_ALLOW_NAMES: set[str] = {
+    ".env.example",
+    ".env.sample",
+    ".env.template",
+    ".env.dist",
+}
+
+SENSITIVE_FILE_PATTERNS: tuple[str, ...] = (
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "id_rsa",
+    "id_rsa.*",
+    "id_ed25519",
+    "id_ed25519.*",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    "*credentials*.json",
+    "*service-account*.json",
+    "*service_account*.json",
+)
 
 SKIP_DIRS: set[str] = {
     ".git",
@@ -97,11 +133,14 @@ SKIP_DIRS: set[str] = {
 
 MAX_READ_LINES = 400
 MAX_READ_BYTES = 32_768
+MAX_READ_FILE_BYTES = 8 * 1024 * 1024
+MAX_EDIT_SOURCE_BYTES = 2 * 1024 * 1024
 MAX_ATTACH_BYTES = 24_576
 MAX_WRITE_BYTES = 256_000
 MAX_LIST_ENTRIES = 200
 MAX_GREP_MATCHES = 80
 MAX_TOOL_STEPS = 10
+RUNTIME_RECORD_TTL_SECS = 900.0
 
 THINK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL | re.IGNORECASE)
 
@@ -113,6 +152,9 @@ _ACTIVE_TURNS: dict[str, dict[str, Any]] = {}
 _CREDITS_CACHE: dict[str, Any] = {"data": None, "fetchedAt": 0.0}
 CREDITS_CACHE_TTL_SECS = 60.0
 CREDITS_ERROR_TTL_SECS = 30.0
+_REAL_ASYNC_CLIENT = httpx.AsyncClient
+_SHARED_HTTP_CLIENT: httpx.AsyncClient | None = None
+_SHARED_HTTP_LOOP_ID: int | None = None
 
 
 def _log(msg: str) -> None:
@@ -226,6 +268,7 @@ def _normalize_workspace(raw_ws: Any) -> dict[str, Any]:
         "activeWorkingDir": "",
         "toolsEnabled": True,
         "requireWriteApproval": True,
+        "blockSensitiveFiles": True,
         "autoSyncWorkspace": True,
         "autoWorkspaceWritable": True,
         "lastAutoWorkspace": "",
@@ -239,6 +282,8 @@ def _normalize_workspace(raw_ws: Any) -> dict[str, Any]:
             ws["toolsEnabled"] = bool(raw_ws["toolsEnabled"])
         if "requireWriteApproval" in raw_ws:
             ws["requireWriteApproval"] = bool(raw_ws["requireWriteApproval"])
+        if "blockSensitiveFiles" in raw_ws:
+            ws["blockSensitiveFiles"] = bool(raw_ws["blockSensitiveFiles"])
         if "autoSyncWorkspace" in raw_ws:
             ws["autoSyncWorkspace"] = bool(raw_ws["autoSyncWorkspace"])
         if "autoWorkspaceWritable" in raw_ws:
@@ -462,6 +507,48 @@ def save_state(state: dict[str, Any]) -> None:
         except OSError:
             pass
         os.replace(tmp, target)
+
+
+def _resolve_job_command(cfg: dict[str, Any]) -> list[str]:
+    """Select an HF Job entrypoint command, working with or without a bucket."""
+    raw_cmd = cfg.get("command")
+    bucket_name = (cfg.get("bucket") or "").strip()
+    if isinstance(raw_cmd, list) and raw_cmd and raw_cmd != LEGACY_BUCKET_JOB_COMMAND:
+        return [str(part) for part in raw_cmd]
+    if bucket_name:
+        return list(LEGACY_BUCKET_JOB_COMMAND)
+    return list(DEFAULT_ZERO_BUCKET_COMMAND)
+
+
+def save_conversation_update(
+    conv: dict[str, Any],
+    *,
+    router_pricing: dict[str, Any] | None = None,
+    active_job_n_ctx: tuple[str, int] | None = None,
+) -> dict[str, Any]:
+    """Merge a background conversation/pricing update onto the latest state.json."""
+    with _STATE_LOCK:
+        latest = load_state()
+        if conv.get("id"):
+            convs = latest.setdefault("conversations", [])
+            replaced = False
+            for idx, existing in enumerate(convs):
+                if existing.get("id") == conv.get("id"):
+                    convs[idx] = conv
+                    replaced = True
+                    break
+            if not replaced:
+                convs.append(conv)
+        if router_pricing:
+            pricing = latest.setdefault("routerPricing", {})
+            pricing.update(router_pricing)
+        if active_job_n_ctx:
+            job_id, n_ctx = active_job_n_ctx
+            active_job = latest.get("activeJob")
+            if isinstance(active_job, dict) and active_job.get("id") == job_id and n_ctx > 0:
+                active_job["nCtx"] = n_ctx
+        save_state(latest)
+        return latest
 
 
 def _get_conversation(state: dict[str, Any], conv_id: str | None) -> dict[str, Any]:
@@ -968,12 +1055,39 @@ def _trim_title(prompt: str) -> str:
     return single[:44] + "..." if len(single) > 47 else (single or "New Chat")
 
 
+def _is_sensitive_file(path: Path) -> bool:
+    name = path.name.lower()
+    if not name or name in SENSITIVE_FILE_ALLOW_NAMES:
+        return False
+    return any(fnmatch.fnmatch(name, pat) for pat in SENSITIVE_FILE_PATTERNS)
+
+
+def _atomic_write_text(target: Path, content: str) -> None:
+    tmp = target.parent / f".{target.name}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        tmp.write_text(content, encoding="utf-8")
+        if target.exists():
+            try:
+                os.chmod(tmp, target.stat().st_mode & 0o777)
+            except OSError:
+                pass
+        os.replace(tmp, target)
+    except Exception:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def _resolve_allowed_path(
     raw_path: str,
     allowed_dirs: list[dict[str, Any]],
     active_dir: str = "",
     *,
     require_write: bool = False,
+    block_sensitive: bool = True,
 ) -> tuple[Path, dict[str, Any]]:
     """Resolve a path and enforce strict containment within configured allowedDirs."""
     if not allowed_dirs:
@@ -1008,6 +1122,10 @@ def _resolve_allowed_path(
         raise PermissionError(f"Access denied: '{target}' is outside allowed directories.")
     if require_write and not matched_entry.get("writable", False):
         raise PermissionError(f"Write denied: '{matched_entry['path']}' is read-only.")
+    if block_sensitive and _is_sensitive_file(target) and not target.is_dir():
+        raise PermissionError(
+            f"Access blocked: '{target.name}' looks like a sensitive file (disable 'Block sensitive files' in Settings to allow)."
+        )
     return target, matched_entry
 
 
@@ -1093,6 +1211,7 @@ def _tool_read_file(
     *,
     max_bytes: int = MAX_READ_BYTES,
     default_span: int = 200,
+    block_sensitive: bool = True,
 ) -> dict[str, Any]:
     raw_path = str(args.get("path") or "").strip()
     if not raw_path:
@@ -1104,19 +1223,48 @@ def _tool_read_file(
         end_line = start_line
     end_line = min(end_line, start_line + MAX_READ_LINES - 1)
 
-    target, _ = _resolve_allowed_path(raw_path, allowed_dirs, active_dir, require_write=False)
+    target, _ = _resolve_allowed_path(
+        raw_path, allowed_dirs, active_dir, require_write=False, block_sensitive=block_sensitive
+    )
     if not target.exists():
         raise FileNotFoundError(f"File does not exist: {target}")
     if not target.is_file():
         raise IsADirectoryError(f"Path is not a file: {target}")
 
-    raw_bytes = target.read_bytes()
-    if _is_binary_bytes(raw_bytes[:2048]):
+    file_size = target.stat().st_size
+    if file_size > MAX_READ_FILE_BYTES:
+        raise ValueError(
+            f"File is too large to read ({file_size} bytes > {MAX_READ_FILE_BYTES} byte limit): {target}"
+        )
+
+    with target.open("rb") as fb:
+        head = fb.read(2048)
+    if _is_binary_bytes(head):
         raise ValueError(f"Cannot read binary file: {target}")
 
-    text = raw_bytes.decode("utf-8", errors="replace")
-    all_lines = text.splitlines()
-    total_lines = len(all_lines)
+    selected: list[str] = []
+    byte_count = 0
+    byte_truncated = False
+    actual_end = start_line - 1
+    total_lines = 0
+    read_cap = max(1024, min(MAX_READ_BYTES, max_bytes))
+
+    with target.open("r", encoding="utf-8", errors="replace") as ft:
+        for lineno, raw_line in enumerate(ft, start=1):
+            total_lines = lineno
+            if lineno < start_line:
+                continue
+            if lineno <= end_line and not byte_truncated:
+                line_text = raw_line.rstrip("\r\n")
+                formatted = f"{lineno}: {line_text}"
+                added = len(formatted.encode("utf-8")) + 1
+                if byte_count + added > read_cap and selected:
+                    byte_truncated = True
+                    continue
+                selected.append(formatted)
+                byte_count += added
+                actual_end = lineno
+
     if total_lines == 0:
         return {
             "ok": True,
@@ -1131,21 +1279,6 @@ def _tool_read_file(
             "content": f"File: {target} has only {total_lines} line(s); requested start_line={start_line}.",
         }
 
-    actual_end = min(end_line, total_lines)
-    selected: list[str] = []
-    byte_count = 0
-    byte_truncated = False
-    read_cap = max(1024, min(MAX_READ_BYTES, max_bytes))
-    for idx in range(start_line - 1, actual_end):
-        formatted = f"{idx + 1}: {all_lines[idx]}"
-        added = len(formatted.encode("utf-8")) + 1
-        if byte_count + added > read_cap and selected:
-            byte_truncated = True
-            actual_end = idx
-            break
-        selected.append(formatted)
-        byte_count += added
-
     header = f"File: {target} (lines {start_line}-{actual_end} of {total_lines})"
     if byte_truncated or actual_end < total_lines:
         header += f" [more lines remain: {actual_end + 1}-{total_lines}]"
@@ -1156,7 +1289,13 @@ def _tool_read_file(
     }
 
 
-def _tool_grep_search(args: dict[str, Any], allowed_dirs: list[dict[str, Any]], active_dir: str) -> dict[str, Any]:
+def _tool_grep_search(
+    args: dict[str, Any],
+    allowed_dirs: list[dict[str, Any]],
+    active_dir: str,
+    *,
+    block_sensitive: bool = True,
+) -> dict[str, Any]:
     query = str(args.get("query") or "")
     if not query:
         raise ValueError("query is required")
@@ -1166,7 +1305,9 @@ def _tool_grep_search(args: dict[str, Any], allowed_dirs: list[dict[str, Any]], 
     case_sensitive = bool(args.get("case_sensitive", False))
     is_regex = bool(args.get("is_regex", False))
 
-    target, _ = _resolve_allowed_path(raw_path, allowed_dirs, active_dir, require_write=False)
+    target, _ = _resolve_allowed_path(
+        raw_path, allowed_dirs, active_dir, require_write=False, block_sensitive=block_sensitive
+    )
     if not target.exists():
         raise FileNotFoundError(f"Path does not exist: {target}")
 
@@ -1182,6 +1323,8 @@ def _tool_grep_search(args: dict[str, Any], allowed_dirs: list[dict[str, Any]], 
     def _search_file(file_path: Path, rel_label: str) -> None:
         nonlocal truncated
         if truncated:
+            return
+        if block_sensitive and _is_sensitive_file(file_path):
             return
         if glob_str and not (
             fnmatch.fnmatch(file_path.name, glob_str) or fnmatch.fnmatch(rel_label, glob_str)
@@ -1254,6 +1397,11 @@ def _prepare_edit_text(
         raise FileNotFoundError(f"File does not exist: {target}")
     if not target.is_file():
         raise IsADirectoryError(f"Path is not a file: {target}")
+    file_size = target.stat().st_size
+    if file_size > MAX_EDIT_SOURCE_BYTES:
+        raise ValueError(
+            f"File is too large to edit ({file_size} bytes > {MAX_EDIT_SOURCE_BYTES} byte limit): {target}"
+        )
     raw_bytes = target.read_bytes()
     if _is_binary_bytes(raw_bytes[:2048]):
         raise ValueError(f"Cannot edit binary file: {target}")
@@ -1269,7 +1417,13 @@ def _prepare_edit_text(
     return original, updated, count
 
 
-def _tool_write_file(args: dict[str, Any], allowed_dirs: list[dict[str, Any]], active_dir: str) -> dict[str, Any]:
+def _tool_write_file(
+    args: dict[str, Any],
+    allowed_dirs: list[dict[str, Any]],
+    active_dir: str,
+    *,
+    block_sensitive: bool = True,
+) -> dict[str, Any]:
     raw_path = str(args.get("path") or "").strip()
     content = args.get("content")
     if not raw_path:
@@ -1280,12 +1434,16 @@ def _tool_write_file(args: dict[str, Any], allowed_dirs: list[dict[str, Any]], a
     if len(encoded) > MAX_WRITE_BYTES:
         raise ValueError(f"content exceeds {MAX_WRITE_BYTES} byte limit")
 
-    target, _ = _resolve_allowed_path(raw_path, allowed_dirs, active_dir, require_write=True)
+    target, _ = _resolve_allowed_path(
+        raw_path, allowed_dirs, active_dir, require_write=True, block_sensitive=block_sensitive
+    )
     if target.exists() and target.is_dir():
         raise IsADirectoryError(f"Target path is a directory: {target}")
-    _resolve_allowed_path(str(target.parent), allowed_dirs, active_dir, require_write=True)
+    _resolve_allowed_path(
+        str(target.parent), allowed_dirs, active_dir, require_write=True, block_sensitive=block_sensitive
+    )
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content, encoding="utf-8")
+    _atomic_write_text(target, content)
     return {
         "ok": True,
         "summary": f"Wrote {len(encoded)} bytes to {target.name}",
@@ -1293,7 +1451,13 @@ def _tool_write_file(args: dict[str, Any], allowed_dirs: list[dict[str, Any]], a
     }
 
 
-def _tool_edit_file(args: dict[str, Any], allowed_dirs: list[dict[str, Any]], active_dir: str) -> dict[str, Any]:
+def _tool_edit_file(
+    args: dict[str, Any],
+    allowed_dirs: list[dict[str, Any]],
+    active_dir: str,
+    *,
+    block_sensitive: bool = True,
+) -> dict[str, Any]:
     raw_path = str(args.get("path") or "").strip()
     old_text = args.get("old_text")
     new_text = args.get("new_text")
@@ -1305,9 +1469,11 @@ def _tool_edit_file(args: dict[str, Any], allowed_dirs: list[dict[str, Any]], ac
     if not isinstance(new_text, str):
         raise ValueError("new_text must be a string")
 
-    target, _ = _resolve_allowed_path(raw_path, allowed_dirs, active_dir, require_write=True)
+    target, _ = _resolve_allowed_path(
+        raw_path, allowed_dirs, active_dir, require_write=True, block_sensitive=block_sensitive
+    )
     _, updated, count = _prepare_edit_text(target, old_text, new_text, replace_all)
-    target.write_text(updated, encoding="utf-8")
+    _atomic_write_text(target, updated)
     return {
         "ok": True,
         "summary": f"Edited {target.name} ({count if replace_all else 1} replacement(s))",
@@ -1320,11 +1486,15 @@ def _build_write_preview(
     fn_args: dict[str, Any],
     allowed_dirs: list[dict[str, Any]],
     active_dir: str,
+    *,
+    block_sensitive: bool = True,
 ) -> dict[str, str]:
     raw_path = str(fn_args.get("path") or "").strip()
     if not raw_path:
         raise ValueError("path is required")
-    target, _ = _resolve_allowed_path(raw_path, allowed_dirs, active_dir, require_write=True)
+    target, _ = _resolve_allowed_path(
+        raw_path, allowed_dirs, active_dir, require_write=True, block_sensitive=block_sensitive
+    )
 
     if fn_name == "write_file":
         content = fn_args.get("content")
@@ -1334,18 +1504,23 @@ def _build_write_preview(
             raise ValueError(f"content exceeds {MAX_WRITE_BYTES} byte limit")
         if target.exists() and target.is_dir():
             raise IsADirectoryError(f"Target path is a directory: {target}")
-        _resolve_allowed_path(str(target.parent), allowed_dirs, active_dir, require_write=True)
+        _resolve_allowed_path(
+            str(target.parent), allowed_dirs, active_dir, require_write=True, block_sensitive=block_sensitive
+        )
 
         if target.exists():
-            raw_old = target.read_bytes()
-            if _is_binary_bytes(raw_old[:2048]):
-                diff = f"(Overwriting existing binary file {target}, {len(content.encode('utf-8'))} bytes)"
+            if target.stat().st_size > MAX_EDIT_SOURCE_BYTES:
+                diff = f"(Overwriting large existing file {target}, {target.stat().st_size} bytes -> {len(content.encode('utf-8'))} bytes)"
             else:
-                old_lines = raw_old.decode("utf-8", errors="replace").splitlines(keepends=True)
-                new_lines = content.splitlines(keepends=True)
-                diff = "".join(
-                    difflib.unified_diff(old_lines, new_lines, fromfile=f"a/{target.name}", tofile=f"b/{target.name}")
-                ) or "(No content changes)"
+                raw_old = target.read_bytes()
+                if _is_binary_bytes(raw_old[:2048]):
+                    diff = f"(Overwriting existing binary file {target}, {len(content.encode('utf-8'))} bytes)"
+                else:
+                    old_lines = raw_old.decode("utf-8", errors="replace").splitlines(keepends=True)
+                    new_lines = content.splitlines(keepends=True)
+                    diff = "".join(
+                        difflib.unified_diff(old_lines, new_lines, fromfile=f"a/{target.name}", tofile=f"b/{target.name}")
+                    ) or "(No content changes)"
             summary = f"Overwrite {target.name} ({len(content.encode('utf-8'))} bytes)"
         else:
             preview_lines = [f"+ {line}" for line in content.splitlines()[:120]]
@@ -1407,6 +1582,7 @@ def _execute_workspace_tool(
     active_dir: str,
     *,
     max_output_chars: int | None = None,
+    block_sensitive: bool = True,
 ) -> dict[str, Any]:
     try:
         if fn_name == "list_dir":
@@ -1419,15 +1595,16 @@ def _execute_workspace_tool(
                     active_dir,
                     max_bytes=min(MAX_READ_BYTES, max_output_chars),
                     default_span=100 if max_output_chars <= 8_000 else 200,
+                    block_sensitive=block_sensitive,
                 )
             else:
-                res = _tool_read_file(fn_args, allowed_dirs, active_dir)
+                res = _tool_read_file(fn_args, allowed_dirs, active_dir, block_sensitive=block_sensitive)
         elif fn_name == "grep_search":
-            res = _tool_grep_search(fn_args, allowed_dirs, active_dir)
+            res = _tool_grep_search(fn_args, allowed_dirs, active_dir, block_sensitive=block_sensitive)
         elif fn_name == "write_file":
-            res = _tool_write_file(fn_args, allowed_dirs, active_dir)
+            res = _tool_write_file(fn_args, allowed_dirs, active_dir, block_sensitive=block_sensitive)
         elif fn_name == "edit_file":
-            res = _tool_edit_file(fn_args, allowed_dirs, active_dir)
+            res = _tool_edit_file(fn_args, allowed_dirs, active_dir, block_sensitive=block_sensitive)
         else:
             return {"ok": False, "summary": f"Unknown tool: {fn_name}", "content": f"Error: Unknown tool '{fn_name}'."}
         if max_output_chars is not None and isinstance(res.get("content"), str):
@@ -1549,6 +1726,8 @@ def _load_attached_files(
     attached_files: list[str] | None,
     allowed_dirs: list[dict[str, Any]],
     active_dir: str,
+    *,
+    block_sensitive: bool = True,
 ) -> tuple[list[dict[str, str]], str]:
     if not attached_files:
         return [], ""
@@ -1559,14 +1738,17 @@ def _load_attached_files(
         raw_str = str(raw or "").strip()
         if not raw_str:
             continue
-        target, _ = _resolve_allowed_path(raw_str, allowed_dirs, active_dir, require_write=False)
+        target, _ = _resolve_allowed_path(
+            raw_str, allowed_dirs, active_dir, require_write=False, block_sensitive=block_sensitive
+        )
         resolved_str = str(target)
         if resolved_str in seen:
             continue
         seen.add(resolved_str)
         if not target.exists() or not target.is_file():
             raise FileNotFoundError(f"Attached file not found: {target}")
-        raw_bytes = target.read_bytes()
+        with target.open("rb") as fb:
+            raw_bytes = fb.read(MAX_ATTACH_BYTES + 1)
         if _is_binary_bytes(raw_bytes[:2048]):
             raise ValueError(f"Attached file is binary and cannot be included: {target}")
         truncated = len(raw_bytes) > MAX_ATTACH_BYTES
@@ -1578,6 +1760,19 @@ def _load_attached_files(
     return metas, "\n\n".join(blocks)
 
 
+def _get_shared_http_client() -> httpx.AsyncClient:
+    """Return a reusable AsyncClient bound to the active asyncio event loop."""
+    global _SHARED_HTTP_CLIENT, _SHARED_HTTP_LOOP_ID
+    loop_id = id(asyncio.get_running_loop())
+    if _SHARED_HTTP_CLIENT is None or _SHARED_HTTP_CLIENT.is_closed or _SHARED_HTTP_LOOP_ID != loop_id:
+        _SHARED_HTTP_CLIENT = httpx.AsyncClient(
+            timeout=httpx.Timeout(180.0, connect=15.0),
+            follow_redirects=True,
+        )
+        _SHARED_HTTP_LOOP_ID = loop_id
+    return _SHARED_HTTP_CLIENT
+
+
 async def _post_chat_completion(
     endpoint: str,
     headers: dict[str, str],
@@ -1585,7 +1780,11 @@ async def _post_chat_completion(
     effective_mode: str,
 ) -> tuple[dict[str, Any] | None, str | None, int | None]:
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=15.0), follow_redirects=True) as client:
+        if httpx.AsyncClient is not _REAL_ASYNC_CLIENT:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=15.0), follow_redirects=True) as client:
+                resp = await client.post(endpoint, headers=headers, json=body)
+        else:
+            client = _get_shared_http_client()
             resp = await client.post(endpoint, headers=headers, json=body)
     except httpx.TimeoutException:
         return None, f"Timed out waiting for response from {effective_mode} ({endpoint}).", None
@@ -1621,6 +1820,28 @@ def _clear_pending_approvals_for_conv(conv_id: str) -> None:
     to_delete = [aid for aid, rec in _PENDING_APPROVALS.items() if rec.get("conversationId") == conv_id]
     for aid in to_delete:
         _PENDING_APPROVALS.pop(aid, None)
+
+
+def _prune_stale_runtime_records(
+    now_mono: float | None = None,
+    ttl_secs: float = RUNTIME_RECORD_TTL_SECS,
+) -> None:
+    now = time.monotonic() if now_mono is None else now_mono
+    stale_approvals = [
+        aid
+        for aid, rec in list(_PENDING_APPROVALS.items())
+        if (now - float(rec.get("createdMono") or now)) > ttl_secs
+    ]
+    for aid in stale_approvals:
+        _PENDING_APPROVALS.pop(aid, None)
+
+    stale_turns = [
+        tid
+        for tid, rec in list(_ACTIVE_TURNS.items())
+        if rec.get("status") != "running" and (now - float(rec.get("finishedMono") or rec.get("startedMono") or now)) > ttl_secs
+    ]
+    for tid in stale_turns:
+        _ACTIVE_TURNS.pop(tid, None)
 
 
 def _parse_context_overflow(err_text: str) -> tuple[bool, int | None, int | None]:
@@ -1774,6 +1995,7 @@ async def _execute_agent_loop(
     tool_warning: str | None = None,
     effective_n_ctx: int | None = None,
     turn_start_idx: int = 0,
+    block_sensitive: bool = True,
     progress_cb: Callable[[str, list[dict[str, Any]]], None] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None, str | None, dict[str, Any] | None]:
     active_tools = list(tools)
@@ -1838,7 +2060,9 @@ async def _execute_agent_loop(
                 effective_n_ctx = err_n_ctx or effective_n_ctx or 8192
                 if effective_mode == "job" and isinstance(state.get("activeJob"), dict):
                     state["activeJob"]["nCtx"] = effective_n_ctx
-                    save_state(state)
+                    job_id = str(state["activeJob"].get("id") or "")
+                    if job_id:
+                        save_conversation_update(conv, active_job_n_ctx=(job_id, effective_n_ctx))
                 _report(f"Trimming context to fit {effective_n_ctx} tokens...")
                 for ratio in (0.72, 0.55):
                     did_trim, turn_start_idx = _trim_api_messages(
@@ -1868,7 +2092,7 @@ async def _execute_agent_loop(
 
         if err:
             if user_persisted:
-                save_state(state)
+                state = save_conversation_update(conv)
             return state, None, err, None
 
         assert data is not None
@@ -1912,7 +2136,14 @@ async def _execute_agent_loop(
 
             conv.setdefault("messages", []).append(assistant_entry)
             conv["updatedAt"] = assistant_entry["createdAt"]
-            save_state(state)
+            active_job_ctx = None
+            if effective_mode == "job" and isinstance(state.get("activeJob"), dict) and isinstance(effective_n_ctx, int) and effective_n_ctx > 0:
+                active_job_ctx = (str(state["activeJob"].get("id") or ""), effective_n_ctx)
+            state = save_conversation_update(
+                conv,
+                router_pricing=state.get("routerPricing") if effective_mode == "router" else None,
+                active_job_n_ctx=active_job_ctx,
+            )
             return state, assistant_entry, None, None
 
         api_messages.append({
@@ -1942,7 +2173,9 @@ async def _execute_agent_loop(
 
             if fn_name in ("write_file", "edit_file") and require_write_approval:
                 try:
-                    preview = _build_write_preview(fn_name, fn_args, allowed_dirs, active_dir)
+                    preview = _build_write_preview(
+                        fn_name, fn_args, allowed_dirs, active_dir, block_sensitive=block_sensitive
+                    )
                 except Exception as exc:
                     err_msg = f"Error: {exc}"
                     tool_steps.append({"tool": fn_name, "ok": False, "summary": f"{fn_name} denied/invalid: {exc}"})
@@ -1956,11 +2189,12 @@ async def _execute_agent_loop(
                     continue
 
                 user_persisted = _persist_user_entry_if_needed(conv, user_entry, user_persisted)
-                save_state(state)
+                state = save_conversation_update(conv)
                 _clear_pending_approvals_for_conv(conv["id"])
                 approval_id = uuid.uuid4().hex[:12]
                 approval_record: dict[str, Any] = {
                     "id": approval_id,
+                    "createdMono": time.monotonic(),
                     "conversationId": conv["id"],
                     "toolName": fn_name,
                     "toolCallId": tc_id,
@@ -1980,6 +2214,7 @@ async def _execute_agent_loop(
                     "allowedDirs": allowed_dirs,
                     "activeDir": active_dir,
                     "requireWriteApproval": require_write_approval,
+                    "blockSensitiveFiles": block_sensitive,
                     "userEntry": user_entry,
                     "toolSteps": tool_steps,
                     "usageAcc": usage_acc,
@@ -2001,6 +2236,7 @@ async def _execute_agent_loop(
                 allowed_dirs,
                 active_dir,
                 max_output_chars=output_cap,
+                block_sensitive=block_sensitive,
             )
             tool_steps.append({
                 "tool": fn_name,
@@ -2064,13 +2300,18 @@ async def _run_completion(
             if isinstance(probed_ctx, int) and probed_ctx > 0:
                 effective_n_ctx = probed_ctx
                 job["nCtx"] = probed_ctx
-                save_state(state)
+                job_id = str(job.get("id") or "")
+                if job_id:
+                    save_conversation_update(conv, active_job_n_ctx=(job_id, probed_ctx))
 
     ws = dict(state.get("workspace") or _normalize_workspace(DEFAULT_WORKSPACE_CONFIG))
     allowed_dirs: list[dict[str, Any]] = ws.get("allowedDirs") or []
     active_dir = str(ws.get("activeWorkingDir") or "")
+    block_sensitive = bool(ws.get("blockSensitiveFiles", True))
     if working_dir and working_dir.strip():
-        resolved_wd, _ = _resolve_allowed_path(working_dir.strip(), allowed_dirs, active_dir, require_write=False)
+        resolved_wd, _ = _resolve_allowed_path(
+            working_dir.strip(), allowed_dirs, active_dir, require_write=False, block_sensitive=block_sensitive
+        )
         if not resolved_wd.is_dir():
             return state, None, f"Working directory is not a directory: {resolved_wd}", None
         active_dir = str(resolved_wd)
@@ -2078,7 +2319,7 @@ async def _run_completion(
 
     try:
         attachments_meta, attachments_block = await asyncio.to_thread(
-            _load_attached_files, attached_files, allowed_dirs, active_dir
+            _load_attached_files, attached_files, allowed_dirs, active_dir, block_sensitive=block_sensitive
         )
     except Exception as exc:
         return state, None, f"Attachment error: {exc}", None
@@ -2141,6 +2382,7 @@ async def _run_completion(
         allow_approval_pause=allow_approval_pause,
         effective_n_ctx=effective_n_ctx,
         turn_start_idx=turn_start_idx,
+        block_sensitive=block_sensitive,
         progress_cb=progress_cb,
     )
 
@@ -2284,11 +2526,11 @@ async def start_nemotron_job(
 
     state["jobConfig"] = cfg
     use_public = bool(cfg.get("exposePublic", False))
-    command_list = list(cfg.get("command") or DEFAULT_JOB_CONFIG["command"])
+    command_list = _resolve_job_command(cfg)
     bucket_name = (cfg.get("bucket") or "").strip()
     if not bucket_name and any("/bucket" in part for part in command_list):
         return _result(
-            "No Hugging Face bucket is configured. Open Settings and set Job Bucket (`username/bucket-name`) before starting an HF Job.",
+            "No Hugging Face bucket is configured for your custom /bucket command. Set Job Bucket in Settings or clear the custom command.",
             _state_payload(state),
             is_error=True,
         )
@@ -2403,6 +2645,7 @@ async def stop_nemotron_job(job_id: str | None = None) -> CallToolResult:
     meta=APP_ONLY_META,
 )
 async def app_get_state(ctx: Context | None = None) -> CallToolResult:
+    _prune_stale_runtime_records()
     state = load_state()
     extra_roots = await _fetch_mcp_roots(ctx)
     _sync_detected_workspaces(state, extra_roots=extra_roots)
@@ -2468,6 +2711,7 @@ async def app_start_message(
     if not message or not message.strip():
         return _result("Message cannot be empty.", _state_payload(load_state()), is_error=True)
 
+    _prune_stale_runtime_records()
     state = load_state()
     extra_roots = await _fetch_mcp_roots(ctx)
     _sync_detected_workspaces(state, extra_roots=extra_roots)
@@ -2514,22 +2758,27 @@ async def app_start_message(
                 turn["status"] = "error"
                 turn["error"] = err
                 turn["statusText"] = "Failed"
+                turn["finishedMono"] = time.monotonic()
             elif pending:
                 turn["status"] = "approval"
                 turn["pendingApproval"] = pending
                 turn["statusText"] = "Waiting for approval"
+                turn["finishedMono"] = time.monotonic()
             else:
                 turn["status"] = "done"
                 turn["lastReply"] = reply
                 turn["statusText"] = "Done"
+                turn["finishedMono"] = time.monotonic()
         except asyncio.CancelledError:
             turn["status"] = "canceled"
             turn["statusText"] = "Cancelled."
+            turn["finishedMono"] = time.monotonic()
             raise
         except Exception as exc:
             turn["status"] = "error"
             turn["error"] = f"Turn failed ({type(exc).__name__}): {exc}"
             turn["statusText"] = "Failed"
+            turn["finishedMono"] = time.monotonic()
 
     turn["task"] = asyncio.create_task(_bg())
     _ACTIVE_TURNS[turn_id] = turn
@@ -2542,6 +2791,7 @@ async def app_start_message(
     meta=APP_ONLY_META,
 )
 async def app_poll_turn(turn_id: str) -> CallToolResult:
+    _prune_stale_runtime_records()
     turn = _ACTIVE_TURNS.get(turn_id)
     if not turn:
         return _result("Turn not found.", _state_payload(load_state()), is_error=True)
@@ -2764,10 +3014,12 @@ async def app_update_settings(
         state["maxTokens"] = max(128, min(65536, int(max_tokens)))
     if isinstance(job_config, dict):
         merged = dict(state.get("jobConfig", DEFAULT_JOB_CONFIG))
-        for key in ("flavor", "timeout", "image", "modelRepo", "bucket"):
+        for key in ("flavor", "timeout", "image", "modelRepo"):
             val = job_config.get(key)
             if isinstance(val, str) and val.strip():
                 merged[key] = val.strip()
+        if "bucket" in job_config and isinstance(job_config["bucket"], str):
+            merged["bucket"] = job_config["bucket"].strip()
         if "exposePublic" in job_config:
             merged["exposePublic"] = bool(job_config["exposePublic"])
         state["jobConfig"] = merged
@@ -2989,6 +3241,8 @@ async def _resume_approval_record(
     api_messages: list[dict[str, Any]] = record["apiMessages"]
     tool_steps: list[dict[str, Any]] = record["toolSteps"]
     require_write_approval: bool = bool(record["requireWriteApproval"])
+    ws_latest = state.get("workspace") or {}
+    block_sensitive: bool = bool(record.get("blockSensitiveFiles", ws_latest.get("blockSensitiveFiles", True)))
 
     def _report(status_text: str) -> None:
         if progress_cb is not None:
@@ -3005,6 +3259,7 @@ async def _resume_approval_record(
             record["arguments"],
             allowed_dirs,
             active_dir,
+            block_sensitive=block_sensitive,
         )
     else:
         res = {
@@ -3046,7 +3301,9 @@ async def _resume_approval_record(
 
         if fn_name in ("write_file", "edit_file") and require_write_approval:
             try:
-                preview = _build_write_preview(fn_name, fn_args, allowed_dirs, active_dir)
+                preview = _build_write_preview(
+                    fn_name, fn_args, allowed_dirs, active_dir, block_sensitive=block_sensitive
+                )
             except Exception as exc:
                 tool_steps.append({"tool": fn_name, "ok": False, "summary": f"{fn_name} denied/invalid: {exc}"})
                 api_messages.append({"role": "tool", "tool_call_id": tc_id, "content": f"Error: {exc}"})
@@ -3056,6 +3313,7 @@ async def _resume_approval_record(
             next_record = dict(record)
             next_record.update({
                 "id": next_id,
+                "createdMono": time.monotonic(),
                 "toolName": fn_name,
                 "toolCallId": tc_id,
                 "targetPath": preview["targetPath"],
@@ -3075,6 +3333,7 @@ async def _resume_approval_record(
             allowed_dirs,
             active_dir,
             max_output_chars=_tool_output_budget(record["effectiveMode"], record.get("effectiveNCtx")),
+            block_sensitive=block_sensitive,
         )
         tool_steps.append({
             "tool": fn_name,
@@ -3112,6 +3371,7 @@ async def _resume_approval_record(
         tool_warning=record.get("toolWarning"),
         effective_n_ctx=record.get("effectiveNCtx"),
         turn_start_idx=int(record.get("turnStartIdx") or 0),
+        block_sensitive=block_sensitive,
         progress_cb=progress_cb,
     )
 
@@ -3122,6 +3382,7 @@ async def _resume_approval_record(
     meta=APP_ONLY_META,
 )
 async def app_start_tool_approval(approval_id: str, approved: bool) -> CallToolResult:
+    _prune_stale_runtime_records()
     record = _PENDING_APPROVALS.pop(approval_id, None)
     if not record:
         return _result("Approval request expired or not found.", _state_payload(load_state()), is_error=True)
@@ -3153,22 +3414,27 @@ async def app_start_tool_approval(approval_id: str, approved: bool) -> CallToolR
                 turn["status"] = "error"
                 turn["error"] = err
                 turn["statusText"] = "Failed"
+                turn["finishedMono"] = time.monotonic()
             elif pending:
                 turn["status"] = "approval"
                 turn["pendingApproval"] = pending
                 turn["statusText"] = "Waiting for approval"
+                turn["finishedMono"] = time.monotonic()
             else:
                 turn["status"] = "done"
                 turn["lastReply"] = reply
                 turn["statusText"] = "Done"
+                turn["finishedMono"] = time.monotonic()
         except asyncio.CancelledError:
             turn["status"] = "canceled"
             turn["statusText"] = "Cancelled."
+            turn["finishedMono"] = time.monotonic()
             raise
         except Exception as exc:
             turn["status"] = "error"
             turn["error"] = f"Approval turn failed ({type(exc).__name__}): {exc}"
             turn["statusText"] = "Failed"
+            turn["finishedMono"] = time.monotonic()
 
     turn["task"] = asyncio.create_task(_bg())
     _ACTIVE_TURNS[turn_id] = turn
